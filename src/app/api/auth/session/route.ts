@@ -1,0 +1,14 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    return NextResponse.json({
+      user,
+      authenticated: Boolean(user),
+    });
+  } catch (error) {
+    return NextResponse.json({ user: null, authenticated: false }, { status: 200 });
+  }
+}
