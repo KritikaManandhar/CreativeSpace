@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/components/providers/AuthProvider";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   Bookmark,
@@ -19,7 +19,7 @@ import {
   CelestialSpark,
   CreativeSpaceWordmark,
 } from "@/components/landing/CreativeSpaceBrand";
-import { MOCK_PROFILES, deriveInitials } from "@/data/mockProfiles";
+import { deriveInitials } from "@/data/mockProfiles";
 import {
   COMMUNITY_HIGHLIGHTS,
   FEED_CREATORS,
@@ -47,7 +47,9 @@ const INITIAL_VISIBLE_COUNT = 6;
 function buildInitialFollowingMap(): Record<string, boolean> {
   const map: Record<string, boolean> = {};
   Object.values(FEED_CREATORS).forEach((creator) => {
-    map[creator.username] = creator.defaultFollowing;
+    if (creator && creator.username) {
+      map[creator.username] = Boolean(creator.defaultFollowing);
+    }
   });
   return map;
 }
@@ -60,11 +62,33 @@ export function CommunityFeed() {
   const { data: session, status } = useSession();
 
   const isAuthenticated = status === "authenticated" && Boolean(session?.user?.id);
-  const previewProfile = MOCK_PROFILES.anya_art;
+  const previewProfile = {
+    id: "creator",
+    username: "creator",
+    displayName: "Creator",
+    avatarUrl: null,
+  };
 
   const currentAuthor: FeedCreatorSummary = useMemo(() => {
+    const fallbackAuthor: FeedCreatorSummary = {
+      id: "creator",
+      username: "creator",
+      displayName: "Creator",
+      headline: "CreativeSpace Studio Member",
+      bio: "Sharing works-in-progress and creative notes on CreativeSpace.",
+      initials: "CR",
+      avatarTone: "#203B35",
+      avatarAccent: "#C8BDE0",
+      avatarUrl: null,
+      primaryDiscipline: "Illustration",
+      disciplines: ["Illustration"],
+      location: "Studio Member",
+      followersCount: 0,
+      projectsCount: 0,
+      defaultFollowing: false,
+    };
     if (!isAuthenticated || !session?.user) {
-      return FEED_CREATORS.anya_art;
+      return fallbackAuthor;
     }
 
     const sessionUsername = session.user.username || previewProfile.username;
@@ -107,6 +131,7 @@ export function CommunityFeed() {
   }, [isAuthenticated, previewProfile.username, session]);
 
   // Local React state for posts, interactions, filters, and composer preview
+  const [dbPosts, setDbPosts] = useState<any[]>([]);
   const [posts, setPosts] = useState<FeedPostItem[]>(() => INITIAL_FEED_POSTS);
   const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState<Record<string, boolean>>({});
@@ -153,6 +178,38 @@ export function CommunityFeed() {
     );
   };
 
+  // Load real posts from backend API
+  useEffect(() => {
+    let active = true;
+    async function loadFeed() {
+      try {
+        const params = new URLSearchParams();
+        if (activeStream === "following") params.set("stream", "following");
+        else if (activeStream === "saved") params.set("stream", "saved");
+        else if (activeStream === "explore") params.set("stream", "explore");
+        else if (activeStream === "latest") params.set("stream", "latest");
+        else params.set("stream", "for-you");
+
+        if (activeDiscipline && activeDiscipline !== "All") params.set("discipline", activeDiscipline);
+        if (activeTag) params.set("tag", activeTag);
+        if (searchQuery) params.set("search", searchQuery);
+
+        const res = await fetch(`/api/posts?${params.toString()}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active && json.data?.posts && json.data.posts.length > 0) {
+          setDbPosts(json.data.posts);
+        }
+      } catch (err) {
+        // Fallback to local posts
+      }
+    }
+    loadFeed();
+    return () => {
+      active = false;
+    };
+  }, [activeStream, activeDiscipline, activeTag, searchQuery]);
+
   // Clear highlight outline after a short focus cue
   useEffect(() => {
     if (!highlightedPostId) return;
@@ -162,10 +219,12 @@ export function CommunityFeed() {
 
   const handleToggleLike = (postId: string) => {
     setLikedPostIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
+    fetch(`/api/posts/${postId}/like`, { method: "POST" }).catch(() => {});
   };
 
   const handleToggleBookmark = (postId: string) => {
     setBookmarkedPostIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
+    fetch(`/api/posts/${postId}/bookmark`, { method: "POST" }).catch(() => {});
   };
 
   const handleToggleCommentLike = (commentId: string) => {
@@ -228,6 +287,31 @@ export function CommunityFeed() {
       })
     );
     setHasSessionChanges(true);
+  };
+
+  const handleVotePoll = async (postId: string, optionId: string) => {
+    try {
+      const res = await fetch(`/api/posts/${postId}/poll/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optionId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.data?.poll) {
+        setDbPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, poll: data.data.poll } : p))
+        );
+      }
+    } catch {
+      // Ignored
+    }
+  };
+
+  const handlePostCreated = (newPost: any) => {
+    setDbPosts((prev) => [newPost, ...prev]);
+    setActiveStream("for-you");
+    setHasSessionChanges(true);
+    setSessionNotice("Post published successfully to the Community Feed!");
   };
 
   const handlePublishPreviewPost = (newPost: FeedPostItem) => {
@@ -296,7 +380,8 @@ export function CommunityFeed() {
   const filteredPosts = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
-    const list = posts.filter((post) => {
+    const allPosts = dbPosts.length > 0 ? [...dbPosts, ...posts.filter(p => !dbPosts.some(dp => dp.id === p.id))] : posts;
+    const list = allPosts.filter((post) => {
       if (activeStream === "following") {
         const isFollowed =
           post.authorUsername === currentAuthor.username ||
@@ -817,6 +902,7 @@ export function CommunityFeed() {
                         onAddComment={handleAddComment}
                         onAddReply={handleAddReply}
                         onToggleCommentLike={handleToggleCommentLike}
+                        onVotePoll={handleVotePoll}
                         onSelectTag={(tag) =>
                           setActiveTag((prev) => (prev === tag ? null : tag))
                         }
