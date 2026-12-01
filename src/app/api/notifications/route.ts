@@ -38,6 +38,7 @@ function getNotificationCategory(type: NotificationType | string): "interactions
     case NotificationType.IdeaNewMessage:
       return "collaborations";
     case NotificationType.BookingRequested:
+    case NotificationType.BookingSelected:
     case NotificationType.BookingConfirmed:
     case NotificationType.BookingRejected:
     case NotificationType.BookingAlternativeProposed:

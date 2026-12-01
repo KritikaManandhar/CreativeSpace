@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/components/providers/AuthProvider";
 import { CommunityFeed } from "@/components/feed/CommunityFeed";
 
 interface HomeFeedGateProps {
