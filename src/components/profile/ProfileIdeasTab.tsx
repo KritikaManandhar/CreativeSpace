@@ -2,80 +2,116 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Clock, Compass, Lightbulb, Sparkles, Tag } from "lucide-react";
-import type {
-  ProfileIdeaItem,
-  ProfileIdeaStage,
-  ProfilePerspective,
+import { Lightbulb, Plus, Sparkles } from "lucide-react";
+import {
+  isIdeaVisibleForPerspective,
+  type ProfilePerspective,
+  type ProfileIdeaItem,
 } from "@/data/mockProfiles";
+import {
+  ProfileIdeaCard,
+  type ProfileDisplayIdea,
+} from "./ProfileIdeaCard";
+import { ProfileIdeaDetailModal } from "./ProfileIdeaDetailModal";
 
 interface ProfileIdeasTabProps {
-  ideas: ProfileIdeaItem[];
+  ideas: Array<ProfileDisplayIdea | ProfileIdeaItem>;
   perspective: ProfilePerspective;
   ownerDisplayName: string;
+  currentUserId?: string | null;
+  onRefreshIdeas?: () => void;
 }
 
-const STAGE_ORDER: ProfileIdeaStage[] = [
-  "Spark",
-  "Concept & Moodboard",
-  "Active Production",
-  "Review & Polish",
-  "Completed",
-];
-
-const STAGE_STEP_LABELS = ["Spark", "Concept", "Production", "Completed"];
-
-function getStageBadgeStyle(stage: ProfileIdeaStage): string {
-  switch (stage) {
-    case "Completed":
-      return "border-[#203B35]/30 bg-[#203B35] text-[#F6F3EB]";
-    case "Review & Polish":
-      return "border-[#9DB5A5]/70 bg-[#9DB5A5]/25 text-[#203B35]";
-    case "Active Production":
-      return "border-[#C8BDE0] bg-[#C8BDE0]/30 text-[#203B35]";
-    case "Concept & Moodboard":
-      return "border-[#203B35]/20 bg-[#F6F3EB] text-[#203B35]";
-    case "Spark":
-    default:
-      return "border-[#203B35]/15 bg-[#EFECE2] text-[#282B2A]";
+function normalizeToDisplayIdea(
+  item: ProfileDisplayIdea | ProfileIdeaItem,
+  ownerDisplayName: string
+): ProfileDisplayIdea {
+  if ("roles" in item && Array.isArray((item as any).roles)) {
+    return item as ProfileDisplayIdea;
   }
-}
+  const oldItem = item as ProfileIdeaItem;
+  const isCompleted = oldItem.stage === "Completed";
+  const isInProgress = oldItem.stage !== "Spark" && !isCompleted;
+  const status = isCompleted ? "Completed" : oldItem.stage === "Spark" ? "Recruiting" : "InProgress";
 
-function getActiveStepCount(stage: ProfileIdeaStage): number {
-  switch (stage) {
-    case "Spark":
-      return 1;
-    case "Concept & Moodboard":
-      return 2;
-    case "Active Production":
-      return 3;
-    case "Review & Polish":
-      return 3;
-    case "Completed":
-      return 4;
-    default:
-      return 1;
-  }
+  const contributors = oldItem.contributors || [];
+  const participants = contributors.map((c, i) => ({
+    id: `mock-part-${oldItem.id}-${i}`,
+    roleId: `role-${oldItem.id}-${i}`,
+    roleTitle: c.role || "Collaborator",
+    user: {
+      id: `user-${c.username || i}`,
+      username: c.username || `creator_${i}`,
+      displayName: c.name || "Collaborator",
+      avatarUrl: null,
+      bio: null,
+      disciplines: oldItem.tags || [],
+    },
+  }));
+
+  const roles = contributors.map((c, i) => ({
+    id: `role-${oldItem.id}-${i}`,
+    title: c.role || "Collaborator",
+    skills: oldItem.tags || [],
+    quantityNeeded: 1,
+    compensationType: "Negotiable" as const,
+    compensationAmount: null,
+    compensationCurrency: "NPR",
+    compensationRateType: "PerPerson" as const,
+    acceptedCount: isCompleted || isInProgress ? 1 : 0,
+    isOpen: isCompleted ? false : isInProgress ? false : true,
+  }));
+
+  return {
+    id: oldItem.id,
+    title: oldItem.title,
+    description: oldItem.spark,
+    category: oldItem.discipline,
+    status,
+    roles,
+    owner: {
+      id: "owner-id",
+      username: oldItem.leadUsername || "creator",
+      displayName: oldItem.leadName || ownerDisplayName,
+    },
+    activeParticipantsCount: participants.length,
+    participants,
+    completedAt: isCompleted ? (oldItem.lastUpdate || "Recently") : null,
+    creativeOutcome: isCompleted ? oldItem.spark : null,
+    updatedAt: oldItem.lastUpdate || "Recently",
+    createdAt: oldItem.lastUpdate || "Recently",
+  };
 }
 
 export function ProfileIdeasTab({
   ideas,
   perspective,
   ownerDisplayName,
+  currentUserId,
+  onRefreshIdeas,
 }: ProfileIdeasTabProps) {
-  const [stageFilter, setStageFilter] = useState<string>("All");
+  const [statusFilter, setStatusFilter] = useState<string>("All");
+  const [selectedIdea, setSelectedIdea] = useState<ProfileDisplayIdea | null>(null);
 
-  const availableStages = useMemo(() => {
-    const present = STAGE_ORDER.filter((stage) =>
-      ideas.some((idea) => idea.stage === stage)
-    );
-    return ["All", ...present];
-  }, [ideas]);
+  const normalizedIdeas: ProfileDisplayIdea[] = useMemo(() => {
+    const mapped = ideas.map((i) => normalizeToDisplayIdea(i, ownerDisplayName));
+    return mapped.filter((i) => isIdeaVisibleForPerspective(i, perspective));
+  }, [ideas, ownerDisplayName, perspective]);
+
+  const availableStatuses = useMemo(() => {
+    const statuses = new Set<string>();
+    normalizedIdeas.forEach((idea) => {
+      if (idea.status) statuses.add(idea.status);
+    });
+    const order = ["All", "Recruiting", "InProgress", "Completed", "Draft"];
+    const found = order.filter((s) => s === "All" || statuses.has(s));
+    return found;
+  }, [normalizedIdeas]);
 
   const filteredIdeas = useMemo(() => {
-    if (stageFilter === "All") return ideas;
-    return ideas.filter((idea) => idea.stage === stageFilter);
-  }, [ideas, stageFilter]);
+    if (statusFilter === "All") return normalizedIdeas;
+    return normalizedIdeas.filter((idea) => idea.status === statusFilter);
+  }, [normalizedIdeas, statusFilter]);
 
   return (
     <div
@@ -84,208 +120,115 @@ export function ProfileIdeasTab({
       aria-labelledby="tab-ideas"
       className="mt-7 space-y-6"
     >
-      {/* Toolbar: Stage filters & subtle public-view dashboard context */}
+      {/* Toolbar: Status filters & context */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1"
-          aria-label="Filter ideas by stage"
+          aria-label="Filter ideas by status"
         >
-          {availableStages.map((stage) => {
-            const active = stageFilter === stage;
+          {availableStatuses.map((status) => {
+            const active = statusFilter === status;
+            const label =
+              status === "All"
+                ? "All Ideas"
+                : status === "Recruiting"
+                ? "Recruiting Ideas"
+                : status === "InProgress"
+                ? "In Progress"
+                : status === "Completed"
+                ? "Completed Ideas"
+                : status === "Draft"
+                ? "Drafts"
+                : status;
+
             return (
               <button
-                key={stage}
+                key={status}
                 type="button"
-                onClick={() => setStageFilter(stage)}
+                onClick={() => setStatusFilter(status)}
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
                   active
                     ? "bg-[#203B35] text-[#F6F3EB] font-medium"
                     : "border border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A]/80 hover:border-[#203B35]/30 hover:text-[#203B35]"
                 }`}
               >
-                {stage}
+                {label}
               </button>
             );
           })}
         </div>
 
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#5D635F] shrink-0">
-          {perspective === "owner"
-            ? `${ideas.length} ${ideas.length === 1 ? "idea" : "ideas"} · Public viewer preview`
-            : `${filteredIdeas.length} active ${filteredIdeas.length === 1 ? "concept" : "concepts"}`}
-        </p>
+        <div className="flex items-center gap-3 self-end sm:self-auto shrink-0">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#5D635F]">
+            {filteredIdeas.length}{" "}
+            {filteredIdeas.length === 1 ? "Idea" : "Ideas"}
+          </p>
+
+          {perspective === "owner" && (
+            <Link
+              href="/ideas/new"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-3.5 py-1.5 text-[12px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-xs"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Post New Idea</span>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Ideas Grid */}
       {filteredIdeas.length === 0 ? (
         <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] p-10 text-center">
-          <Lightbulb className="mx-auto h-6 w-6 text-[#5D635F]/70 mb-2.5" />
-          <h3 className="font-serif text-[1.2rem] text-[#203B35]">
-            No ideas in this stage yet
+          <Lightbulb className="mx-auto h-7 w-7 text-[#5D635F]/70 mb-2.5" />
+          <h3 className="font-serif text-[1.25rem] text-[#203B35]">
+            No Ideas listed yet
           </h3>
-          <p className="mt-1 text-[13.5px] text-[#5D635F] max-w-md mx-auto">
-            {ownerDisplayName} has no ideas listed under &ldquo;{stageFilter}&rdquo; at the moment.
+          <p className="mt-1.5 text-[13.5px] text-[#5D635F] max-w-md mx-auto">
+            {perspective === "owner"
+              ? "Share your creative concepts to find collaborators and recruit talented creators."
+              : `${ownerDisplayName} has no Ideas listed under "${statusFilter}" right now.`}
           </p>
-          {stageFilter !== "All" && (
+          {perspective === "owner" ? (
+            <Link
+              href="/ideas/new"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-2 text-[12.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Create an Idea</span>
+            </Link>
+          ) : statusFilter !== "All" ? (
             <button
               type="button"
-              onClick={() => setStageFilter("All")}
+              onClick={() => setStatusFilter("All")}
               className="mt-4 inline-flex items-center rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-4 py-1.5 text-[12.5px] font-medium text-[#203B35] hover:border-[#203B35] transition-colors"
             >
-              Show all ideas
+              Show all Ideas
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {filteredIdeas.map((idea) => {
-            const activeSteps = getActiveStepCount(idea.stage);
-
-            return (
-              <article
-                key={idea.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] p-5 sm:p-6 shadow-sm transition-colors hover:border-[#203B35]/25"
-              >
-                <div className="space-y-4">
-                  {/* Top Discipline & Stage Badges */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/15 bg-[#F6F3EB] px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
-                      <Compass className="h-3 w-3 text-[#203B35]" />
-                      {idea.discipline}
-                    </span>
-
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${getStageBadgeStyle(
-                        idea.stage
-                      )}`}
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      <span>{idea.stage}</span>
-                    </span>
-                  </div>
-
-                  {/* Idea Title & Concept Thesis */}
-                  <div className="space-y-2">
-                    <h3 className="font-serif text-[1.28rem] sm:text-[1.38rem] leading-[1.22] text-[#203B35]">
-                      {idea.title}
-                    </h3>
-                    <p className="text-[13.5px] leading-relaxed text-[#282B2A]/85">
-                      {idea.spark}
-                    </p>
-                  </div>
-
-                  {/* Editorial Stage Progression Track */}
-                  <div className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB]/80 p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5D635F]">
-                        Studio Progress
-                      </span>
-                      <span className="font-mono text-[11px] font-medium text-[#203B35] tabular-nums">
-                        {idea.stageProgress}%
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {STAGE_STEP_LABELS.map((stepLabel, idx) => {
-                        const completedOrActive = idx < activeSteps;
-                        const isCurrentStep = idx === activeSteps - 1 && idea.stage !== "Completed";
-                        return (
-                          <div key={stepLabel} className="space-y-1">
-                            <div
-                              className={`h-1.5 rounded-full ${
-                                completedOrActive
-                                  ? isCurrentStep
-                                    ? "bg-[#9DB5A5]"
-                                    : "bg-[#203B35]"
-                                  : "bg-[#203B35]/15"
-                              }`}
-                            />
-                            <p
-                              className={`font-mono text-[9.5px] uppercase tracking-[0.08em] truncate ${
-                                completedOrActive
-                                  ? "text-[#203B35] font-medium"
-                                  : "text-[#5D635F]/75"
-                              }`}
-                            >
-                              {stepLabel}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Next Milestone & Recent Studio Note */}
-                  <div className="space-y-1.5 text-[12.5px] text-[#5D635F]">
-                    <p className="flex items-start gap-2 text-[#203B35]">
-                      <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5D635F]" />
-                      <span>
-                        <span className="font-medium">Next milestone:</span>{" "}
-                        <span className="text-[#282B2A]/85">{idea.nextMilestone}</span>
-                      </span>
-                    </p>
-                    <p className="flex items-start gap-2">
-                      <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#5D635F]/80" />
-                      <span>{idea.lastUpdate}</span>
-                    </p>
-                  </div>
-                </div>
-
-                {/* Bottom Section: Read-only Credits & Topic Tags */}
-                <div className="mt-5 pt-4 border-t border-[#203B35]/10 space-y-3">
-                  {idea.contributors.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5D635F]">
-                        Led by {idea.leadName} · Studio Credits
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {idea.contributors.map((contributor) => (
-                          <Link
-                            key={`${idea.id}-${contributor.username}`}
-                            href={`/profile/${contributor.username}`}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/15 bg-[#F6F3EB] py-0.5 pl-1 pr-2.5 text-[11.5px] text-[#203B35] hover:border-[#203B35]/35 transition-colors"
-                            title={`${contributor.name} — ${contributor.role}`}
-                          >
-                            <span
-                              className="flex h-5 w-5 items-center justify-center rounded-full text-[9.5px] font-semibold"
-                              style={{
-                                backgroundColor: contributor.tone,
-                                color: contributor.accent,
-                              }}
-                            >
-                              {contributor.initials}
-                            </span>
-                            <span className="font-medium">
-                              {contributor.name.split(" ")[0]}
-                            </span>
-                            <span className="text-[#5D635F] hidden sm:inline">
-                              · {contributor.role}
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {idea.tags.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Tag className="h-3 w-3 text-[#5D635F]/75 mr-0.5" />
-                      {idea.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md border border-[#203B35]/10 bg-[#EFECE2]/80 px-2 py-0.5 font-mono text-[10.5px] text-[#5D635F]"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredIdeas.map((idea) => (
+            <ProfileIdeaCard
+              key={idea.id}
+              idea={idea}
+              onSelectIdea={(selected) => setSelectedIdea(selected)}
+            />
+          ))}
         </div>
       )}
+
+      {/* Detail Modal / Popup */}
+      <ProfileIdeaDetailModal
+        idea={selectedIdea}
+        currentUserId={currentUserId}
+        perspective={perspective}
+        onClose={() => setSelectedIdea(null)}
+        onApplicationSuccess={() => {
+          setSelectedIdea(null);
+          if (onRefreshIdeas) onRefreshIdeas();
+        }}
+      />
     </div>
   );
 }
