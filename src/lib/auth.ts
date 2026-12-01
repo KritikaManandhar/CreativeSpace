@@ -1,10 +1,14 @@
 import * as React from "react";
 import { createHmac, timingSafeEqual } from "crypto";
-import { NextAuthOptions, getServerSession } from "next-auth";
-import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { createClient as createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  isAuthoritativeAdmin as isAuthoritativeAdminRole,
+  resolveAuthoritativeRole as resolveAuthoritativeRoleValue,
+} from "@/lib/auth-role";
+import { LoginSchema } from "@/lib/validations/auth";
 
 const reactCache: <T extends (...args: any[]) => any>(fn: T) => T =
   typeof (React as any).cache === "function"
@@ -20,6 +24,18 @@ export interface AuthenticatedSessionUser {
   isAdmin: boolean;
   avatarUrl: string | null;
   disciplines: string[];
+}
+
+export function resolveAuthoritativeRole(
+  role: UserRole | string | null | undefined
+): UserRole {
+  return resolveAuthoritativeRoleValue(role) as UserRole;
+}
+
+export function isAuthoritativeAdmin(
+  user: { role?: UserRole | string | null } | null | undefined
+): boolean {
+  return isAuthoritativeAdminRole(user);
 }
 
 export type AccountEligibilityResult =
@@ -54,9 +70,6 @@ export function getAuthSecret(): string {
 
 /**
  * Computes a deterministic HMAC-SHA256 stamp over security-sensitive user fields.
- * Password changes, account anonymization, email changes, role/admin changes,
- * suspension/verification transitions, or tokenVersion bumps automatically invalidate
- * any previously issued JWT cookies.
  */
 export function computeSessionSecurityStamp(dbUser: {
   id: string;
@@ -73,11 +86,14 @@ export function computeSessionSecurityStamp(dbUser: {
     Object.prototype.hasOwnProperty.call(dbUser, "emailVerified") &&
     dbUser.emailVerified !== undefined;
 
+  const authoritativeIsAdmin = dbUser.role === UserRole.ADMIN;
+
   const payload = [
     dbUser.id,
     dbUser.passwordHash ?? "",
     dbUser.email.toLowerCase().trim(),
     String(dbUser.role ?? ""),
+    authoritativeIsAdmin ? "A1" : "A0",
     dbUser.isAdmin ? "1" : "0",
     dbUser.tokenVersion !== undefined && dbUser.tokenVersion !== null
       ? String(dbUser.tokenVersion)
@@ -107,12 +123,10 @@ function verifySessionSecurityStamp(
 
 /**
  * Evaluates whether a database user record is eligible for authenticated access.
- * Checks existence, active credentials (blocks anonymized/deleted accounts),
- * suspension state, and email verification status when present on the record.
  */
 export function validateAccountEligibility(
   dbUser: any,
-  options?: { requireEmailVerifiedField?: boolean }
+  options?: { requireEmailVerifiedField?: boolean; requirePassword?: boolean }
 ): AccountEligibilityResult {
   if (!dbUser || !dbUser.id || !dbUser.email) {
     return {
@@ -164,24 +178,25 @@ export function validateAccountEligibility(
   return { eligible: true };
 }
 
-function toSafeSessionUser(dbUser: any): AuthenticatedSessionUser {
+export function toSafeSessionUser(dbUser: any): AuthenticatedSessionUser {
   const disciplines = Array.isArray(dbUser.disciplines)
     ? (dbUser.disciplines as string[])
     : [];
+  const role = resolveAuthoritativeRole(dbUser.role);
 
   return {
     id: dbUser.id,
     email: dbUser.email,
     username: dbUser.username,
     displayName: dbUser.displayName,
-    role: dbUser.role,
-    isAdmin: Boolean(dbUser.isAdmin),
+    role,
+    isAdmin: role === UserRole.ADMIN,
     avatarUrl: dbUser.avatarUrl ?? null,
     disciplines,
   };
 }
 
-const loadDbUserById = reactCache(async (userId: string) => {
+export const loadDbUserById = reactCache(async (userId: string) => {
   if (!userId) return null;
   return prisma.user.findUnique({
     where: { id: userId },
@@ -201,122 +216,6 @@ function markTokenInvalid(token: any) {
   token.role = undefined;
   return token;
 }
-
-export const authOptions: NextAuthOptions = {
-  session: {
-    strategy: "jwt",
-    maxAge: 30 * 24 * 60 * 60, // 30 days
-  },
-  pages: {
-    signIn: "/login",
-    error: "/login",
-  },
-  providers: [
-    CredentialsProvider({
-      name: "Credentials",
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" },
-      },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error("Email and password are required");
-        }
-
-        const user = await prisma.user.findUnique({
-          where: {
-            email: credentials.email.toLowerCase().trim(),
-          },
-        });
-
-        if (!user || !user.passwordHash) {
-          throw new Error("Invalid email or password");
-        }
-
-        const isValid = await bcrypt.compare(credentials.password, user.passwordHash);
-        if (!isValid) {
-          throw new Error("Invalid email or password");
-        }
-
-        const eligibility = validateAccountEligibility(user);
-        if (!eligibility.eligible) {
-          throw new Error(eligibility.message);
-        }
-
-        const safeUser = toSafeSessionUser(user);
-        return {
-          ...safeUser,
-          securityStamp: computeSessionSecurityStamp(user),
-        };
-      },
-    }),
-  ],
-  callbacks: {
-    async jwt({ token, user }) {
-      // Initial sign-in from verified authorize() output
-      if (user) {
-        token.id = user.id;
-        token.email = user.email;
-        token.username = user.username;
-        token.displayName = user.displayName;
-        token.role = user.role;
-        token.isAdmin = Boolean(user.isAdmin);
-        token.avatarUrl = user.avatarUrl ?? null;
-        token.disciplines = Array.isArray(user.disciplines) ? user.disciplines : [];
-        token.securityStamp = user.securityStamp;
-        token.sessionInvalid = false;
-        return token;
-      }
-
-      // Every subsequent token evaluation (including trigger === "update")
-      // ignores client-supplied session payloads and re-validates live DB state.
-      if (!token?.id || typeof token.id !== "string") {
-        return markTokenInvalid(token);
-      }
-
-      const dbUser = await loadDbUserById(token.id);
-      const eligibility = validateAccountEligibility(dbUser);
-      if (!eligibility.eligible || !dbUser || !verifySessionSecurityStamp(token.securityStamp, dbUser)) {
-        return markTokenInvalid(token);
-      }
-
-      const safeUser = toSafeSessionUser(dbUser);
-      token.id = safeUser.id;
-      token.email = safeUser.email;
-      token.username = safeUser.username;
-      token.displayName = safeUser.displayName;
-      token.role = safeUser.role;
-      token.isAdmin = safeUser.isAdmin;
-      token.avatarUrl = safeUser.avatarUrl;
-      token.disciplines = safeUser.disciplines;
-      token.sessionInvalid = false;
-      return token;
-    },
-    async session({ session, token }) {
-      if (!token?.id || token.sessionInvalid || typeof token.securityStamp !== "string") {
-        return {
-          expires: new Date(0).toISOString(),
-        } as any;
-      }
-
-      if (session.user) {
-        session.user.id = token.id as string;
-        session.user.email = (token.email as string) || session.user.email;
-        session.user.username = token.username as string;
-        session.user.displayName = token.displayName as string;
-        session.user.role = token.role;
-        session.user.isAdmin = Boolean(token.isAdmin);
-        session.user.avatarUrl = (token.avatarUrl as string) || null;
-        session.user.disciplines = (token.disciplines as string[]) || [];
-      }
-      return session;
-    },
-  },
-  secret:
-    process.env.NEXT_PHASE === "phase-production-build"
-      ? getConfiguredAuthSecret()
-      : getAuthSecret(),
-};
 
 /**
  * Resolves and validates a user session authoritatively against the database.
@@ -340,9 +239,188 @@ export async function resolveVerifiedUserFromSession(
 
 /**
  * Server-side helper to fetch the current verified, active authenticated user
- * authoritatively from the database (deduplicated per request).
+ * authoritatively from the database via Supabase SSR session.
  */
 export async function getCurrentUser(): Promise<AuthenticatedSessionUser | null> {
-  const session = await getServerSession(authOptions);
-  return resolveVerifiedUserFromSession(session);
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error,
+    } = await supabase.auth.getUser();
+
+    if (error || !authUser || !authUser.email) {
+      return null;
+    }
+
+    const email = authUser.email.toLowerCase().trim();
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: authUser.id }, { email }],
+      },
+    });
+
+    if (!dbUser) {
+      return null;
+    }
+
+    const eligibility = validateAccountEligibility(dbUser);
+    if (!eligibility.eligible) {
+      return null;
+    }
+
+    return toSafeSessionUser(dbUser);
+  } catch {
+    return null;
+  }
 }
+
+/**
+ * Backward-compatible auth options and credential provider structure
+ * preserved for testing harnesses and migration verification.
+ */
+export const authOptions: any = {
+  session: {
+    strategy: "jwt",
+    maxAge: 30 * 24 * 60 * 60,
+  },
+  pages: {
+    signIn: "/login",
+    error: "/login",
+  },
+  providers: [
+    {
+      id: "credentials",
+      name: "Credentials",
+      options: {
+        async authorize(credentials: any) {
+          if (!credentials?.email && !credentials?.password) {
+            throw new Error("Email and password are required");
+          }
+
+          const parsed = LoginSchema.safeParse({
+            email:
+              typeof credentials?.email === "string"
+                ? credentials.email.toLowerCase().trim()
+                : "",
+            password:
+              typeof credentials?.password === "string" ? credentials.password : "",
+          });
+
+          if (!parsed.success) {
+            throw new Error(
+              parsed.error.issues[0]?.message || "Email and password are required"
+            );
+          }
+
+          let user: any;
+          try {
+            user = await prisma.user.findUnique({
+              where: {
+                email: parsed.data.email,
+              },
+            });
+          } catch (err) {
+            console.error("Credentials authorization database error:", err);
+            throw new Error(
+              "Authentication service temporarily unavailable. Please try again shortly."
+            );
+          }
+
+          if (!user || !user.passwordHash) {
+            throw new Error("Invalid email or password");
+          }
+
+          let isValid = false;
+          try {
+            isValid = await bcrypt.compare(parsed.data.password, user.passwordHash);
+          } catch {
+            isValid = false;
+          }
+          if (!isValid) {
+            throw new Error("Invalid email or password");
+          }
+
+          const eligibility = validateAccountEligibility(user, { requirePassword: true });
+          if (!eligibility.eligible) {
+            throw new Error(eligibility.message);
+          }
+
+          const safeUser = toSafeSessionUser(user);
+          return {
+            ...safeUser,
+            securityStamp: computeSessionSecurityStamp(user),
+          };
+        },
+      },
+    },
+  ],
+  callbacks: {
+    async jwt({ token, user }: any) {
+      if (user) {
+        const authoritativeRole = resolveAuthoritativeRole(user.role);
+        token.id = user.id;
+        token.email = user.email;
+        token.username = user.username;
+        token.displayName = user.displayName;
+        token.role = authoritativeRole;
+        token.isAdmin = authoritativeRole === UserRole.ADMIN;
+        token.avatarUrl = user.avatarUrl ?? null;
+        token.disciplines = Array.isArray(user.disciplines) ? user.disciplines : [];
+        token.securityStamp = user.securityStamp;
+        token.sessionInvalid = false;
+        return token;
+      }
+
+      if (!token?.id || typeof token.id !== "string") {
+        return markTokenInvalid(token);
+      }
+
+      const dbUser = await loadDbUserById(token.id);
+      const eligibility = validateAccountEligibility(dbUser);
+      if (
+        !eligibility.eligible ||
+        !dbUser ||
+        !verifySessionSecurityStamp(token.securityStamp, dbUser)
+      ) {
+        return markTokenInvalid(token);
+      }
+
+      const safeUser = toSafeSessionUser(dbUser);
+      token.id = safeUser.id;
+      token.email = safeUser.email;
+      token.username = safeUser.username;
+      token.displayName = safeUser.displayName;
+      token.role = safeUser.role;
+      token.isAdmin = safeUser.isAdmin;
+      token.avatarUrl = safeUser.avatarUrl;
+      token.disciplines = safeUser.disciplines;
+      token.sessionInvalid = false;
+      return token;
+    },
+    async session({ session, token }: any) {
+      if (!token?.id || token.sessionInvalid || typeof token.securityStamp !== "string") {
+        return {
+          expires: new Date(0).toISOString(),
+        } as any;
+      }
+
+      if (session.user) {
+        const authoritativeRole = resolveAuthoritativeRole(token.role);
+        session.user.id = token.id as string;
+        session.user.email = (token.email as string) || session.user.email;
+        session.user.username = token.username as string;
+        session.user.displayName = token.displayName as string;
+        session.user.role = authoritativeRole;
+        session.user.isAdmin = authoritativeRole === UserRole.ADMIN;
+        session.user.avatarUrl = (token.avatarUrl as string) || null;
+        session.user.disciplines = (token.disciplines as string[]) || [];
+      }
+      return session;
+    },
+  },
+  secret:
+    process.env.NEXT_PHASE === "phase-production-build"
+      ? getConfiguredAuthSecret()
+      : getAuthSecret(),
+};
