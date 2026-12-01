@@ -3,7 +3,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSession, signIn, useSession } from "next-auth/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
@@ -15,6 +14,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import { useSession } from "@/components/providers/AuthProvider";
+import { createSupabaseBrowserClient } from "@/lib/supabase";
 import {
   LoginFieldErrors,
   LoginFieldKey,
@@ -26,6 +27,29 @@ import {
 import { ForgotPasswordModal } from "./ForgotPasswordModal";
 
 const REMEMBERED_EMAIL_KEY = "creativespace_remembered_email";
+
+function GoogleIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.27 21.42 7.34 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.02 0 12s.45 3.82 1.25 5.42l4.03-3.15Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.27 2.58 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98Z"
+      />
+    </svg>
+  );
+}
 
 function InlineFieldError({ id, message }: { id: string; message?: string }) {
   return (
@@ -50,11 +74,13 @@ function InlineFieldError({ id, message }: { id: string; message?: string }) {
 export function SigninForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session, status } = useSession();
+  const { data: session, status, update: refreshSession } = useSession();
 
-  const rawCallbackUrl = searchParams.get("callbackUrl");
+  const rawCallbackUrl = searchParams.get("callbackUrl") || searchParams.get("returnUrl");
   const rawQueryError = searchParams.get("error");
   const justRegistered = searchParams.get("registered") === "true";
+  const isVerified = searchParams.get("verified") === "true";
+  const emailParam = searchParams.get("email");
 
   // Form state
   const [email, setEmail] = useState("");
@@ -91,6 +117,9 @@ export function SigninForm() {
       setOrigin(window.location.origin);
     }
     try {
+      if (emailParam) {
+        setEmail(emailParam);
+      }
       const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY);
       if (savedEmail) {
         setEmail(savedEmail);
@@ -99,7 +128,7 @@ export function SigninForm() {
     } catch {
       // LocalStorage access may be blocked in restricted contexts
     }
-  }, []);
+  }, [emailParam]);
 
   useEffect(() => {
     setDismissedQueryError(false);
@@ -148,6 +177,39 @@ export function SigninForm() {
     else if (errors.password) passwordInputRef.current?.focus();
   };
 
+  const handleGoogleSignIn = async () => {
+    setIsLoading(true);
+    setServerError(null);
+    clearSubmissionErrors();
+
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const currentOrigin =
+        typeof window !== "undefined" ? window.location.origin : origin || "";
+      const callbackPath = rawCallbackUrl || "/dashboard";
+      const redirectTo = `${currentOrigin}/auth/callback?next=${encodeURIComponent(
+        callbackPath
+      )}`;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo,
+        },
+      });
+
+      if (error) {
+        setServerError(error.message || "Failed to initialize Google sign in.");
+        setIsLoading(false);
+      }
+    } catch {
+      setServerError(
+        "Unable to initiate Google sign in. Please check your connection and try again."
+      );
+      setIsLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
@@ -174,30 +236,37 @@ export function SigninForm() {
         // Ignore storage errors
       }
 
-      const res = await signIn("credentials", {
-        redirect: false,
-        email: trimmedEmail,
-        password,
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: trimmedEmail,
+          password,
+          callbackUrl: rawCallbackUrl,
+        }),
       });
 
-      if (!res || res.error || res.ok === false) {
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || !data?.success) {
         setServerError(
-          mapAuthErrorMessage(res?.error || "CredentialsSignin") ||
+          mapAuthErrorMessage(data?.error?.message || "CredentialsSignin") ||
             "Invalid email or password. Please check your credentials and try again."
         );
         setIsLoading(false);
         return;
       }
 
-      // Inspect verified session role (USER vs ADMIN) for safe post-login routing
-      const updatedSession = await getSession().catch(() => null);
+      const updatedSession = await refreshSession().catch(() => null);
       const currentOrigin =
         typeof window !== "undefined" ? window.location.origin : origin;
-      const destination = resolvePostLoginDestination({
-        rawCallbackUrl,
-        currentOrigin,
-        userRole: updatedSession?.user?.role,
-      });
+      const destination =
+        data.destination ||
+        resolvePostLoginDestination({
+          rawCallbackUrl,
+          currentOrigin,
+          userRole: updatedSession?.user?.role,
+        });
 
       setPortalDestination(destination);
       setSuccessEntering(true);
@@ -260,7 +329,7 @@ export function SigninForm() {
               </p>
             </div>
 
-            {/* Active Session Notice (helpful if navigating directly or bounced from /admin) */}
+            {/* Active Session Notice */}
             {mounted &&
               status === "authenticated" &&
               session?.user?.id &&
@@ -302,6 +371,25 @@ export function SigninForm() {
                 </div>
               )}
 
+            {/* Just Verified Banner */}
+            <AnimatePresence initial={false}>
+              {isVerified && !displayError && (
+                <motion.div
+                  role="status"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#9DB5A5]/60 bg-[#9DB5A5]/15 p-3.5 text-[13px] text-[#203B35]"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#203B35] mt-0.5" />
+                  <span className="leading-snug">
+                    Your email address has been verified! You can now sign in to your studio.
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {/* Just Registered Welcoming Banner */}
             <AnimatePresence initial={false}>
               {justRegistered && !displayError && (
@@ -333,12 +421,43 @@ export function SigninForm() {
                   className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#D98272]/70 bg-[#FDF4F2] p-3.5 text-[13px] text-[#8B2B19]"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0 text-[#B8422C] mt-0.5" />
-                  <span className="leading-snug">{displayError}</span>
+                  <div className="space-y-1">
+                    <span className="leading-snug">{displayError}</span>
+                    {displayError.toLowerCase().includes("verify") && (
+                      <div className="pt-1">
+                        <Link href="/verify-email" className="font-medium text-[#203B35] underline hover:opacity-80">
+                          Resend verification link &rarr;
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
+            {/* Google OAuth Quick Sign In */}
+            <div className="mt-5 space-y-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isLoading}
+                aria-label="Continue with Google"
+                className="w-full h-11 sm:h-12 rounded-xl border border-[#203B35]/15 bg-[#FAF8F3] hover:bg-[#F6F3EB] active:scale-[0.99] text-[14px] font-medium text-[#203B35] flex items-center justify-center gap-2.5 transition-all duration-200 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 disabled:opacity-60"
+              >
+                <GoogleIcon className="h-4 w-4" />
+                <span>Continue with Google</span>
+              </button>
+
+              <div className="relative flex items-center py-1 select-none">
+                <div className="grow border-t border-[#203B35]/10" />
+                <span className="shrink-0 px-3 font-mono text-[10.5px] uppercase tracking-wider text-[#5D635F]">
+                  or with email
+                </span>
+                <div className="grow border-t border-[#203B35]/10" />
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-2 space-y-4" noValidate>
               {/* 1. Email Address */}
               <div className="space-y-1.5">
                 <label

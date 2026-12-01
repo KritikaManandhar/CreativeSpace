@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { signOut, useSession } from "@/components/providers/AuthProvider";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
@@ -21,13 +21,12 @@ import {
   CelestialSpark,
   CreativeSpaceWordmark,
 } from "@/components/landing/CreativeSpaceBrand";
-import { MOCK_PROFILES, deriveInitials } from "@/data/mockProfiles";
+import { deriveInitials } from "@/data/mockProfiles";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
-import { BookingFloatingMessenger } from "@/components/messaging/BookingFloatingMessenger";
 
 export interface AuthenticatedNavbarProps {
   /** Optional override for pages wanting explicit active nav feedback */
-  activeNav?: "home" | "explore" | "ideas" | "dashboard";
+  activeNav?: "home" | "explore" | "ideas" | "dashboard" | "messages";
   /** Optional handler to open the post creation modal directly from the navbar */
   onCreatePost?: () => void;
   /** Optional search query value if controlled by a page (e.g. Explore) */
@@ -39,7 +38,7 @@ export interface AuthenticatedNavbarProps {
 }
 
 interface NavDestination {
-  key: "home" | "explore" | "ideas" | "dashboard";
+  key: "home" | "explore" | "ideas" | "dashboard" | "messages";
   label: string;
   href: string;
 }
@@ -58,6 +57,7 @@ function resolveActiveKey(
   }
   if (pathname.startsWith("/ideas")) return "ideas";
   if (pathname.startsWith("/dashboard")) return "dashboard";
+  if (pathname.startsWith("/messages")) return "messages";
   return null;
 }
 
@@ -124,7 +124,11 @@ export function AuthenticatedNavbar({
   };
 
   const isAuthenticated = status === "authenticated" && Boolean(session?.user?.id);
-  const defaultPreviewUser = MOCK_PROFILES.anya_art;
+  const defaultPreviewUser = {
+    username: "creator",
+    displayName: "Creator",
+    avatarUrl: null,
+  };
 
   const activeUsername =
     (isAuthenticated && session?.user?.username) || defaultPreviewUser.username;
@@ -136,15 +140,15 @@ export function AuthenticatedNavbar({
     : defaultPreviewUser.avatarUrl;
   const activeInitials = deriveInitials(activeDisplayName || activeUsername);
 
-  // Logged-in home lives at `/`; unauthenticated local previews on `/feed` keep logo/home in the feed.
-  const homeHref = isAuthenticated ? "/" : "/feed";
+  const homeHref = "/";
   const currentActiveKey = resolveActiveKey(pathname, activeNav);
 
   const navLinks: NavDestination[] = [
     { key: "home", label: "Home", href: homeHref },
     { key: "explore", label: "Explore", href: "/explore" },
-    { key: "ideas", label: "Ideas", href: "/ideas" },
+
     { key: "dashboard", label: "Dashboard", href: "/dashboard" },
+    { key: "messages", label: "Messages", href: "/messages" },
   ];
 
   useEffect(() => {
@@ -604,8 +608,6 @@ export function AuthenticatedNavbar({
         )}
       </AnimatePresence>
 
-      {/* Persistent Floating Messaging Launcher & Compact Booking Inbox */}
-      <BookingFloatingMessenger />
     </header>
   );
 }

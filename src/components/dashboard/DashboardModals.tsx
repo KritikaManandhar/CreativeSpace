@@ -29,6 +29,7 @@ import {
   MessageSquarePlus,
   Music,
   Palette,
+  Play,
   Plus,
   Sliders,
   Sparkles,
@@ -41,6 +42,14 @@ import {
   X,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import {
+  extractYouTubeId,
+  getYouTubeThumbnail,
+  getYouTubeEmbedUrl,
+  isSoundCloudUrl,
+  getSoundCloudEmbedUrl,
+  isDefaultPlaceholderCover,
+} from "@/lib/media-embeds";
 import type {
   DashboardBookingItem,
   DashboardIdeaItem,
@@ -64,6 +73,7 @@ export interface CreateProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (project: ProfileProjectItem) => void;
+  onDelete?: (projectId: string) => void;
   initialProject?: ProfileProjectItem | null;
 }
 
@@ -85,13 +95,14 @@ const COVER_PRESETS = [
   { label: "Botanical Illustration", url: "/images/landing/artwork-illustration.jpg" },
   { label: "Astral Motion", url: "/images/landing/artwork-animation.jpg" },
   { label: "Ceramics & Glaze", url: "/images/landing/artwork-ceramics.jpg" },
-  { label: "Solstice 3D Study", url: "/images/landing/artwork-3d.jpg" },
+  { label: "3D Abstract Study", url: "/images/landing/artwork-3d.jpg" },
 ];
 
 export function CreateProjectModal({
   isOpen,
   onClose,
   onSubmit,
+  onDelete,
   initialProject,
 }: CreateProjectModalProps) {
   // Navigation tabs
@@ -115,9 +126,14 @@ export function CreateProjectModal({
 
   // Media / Gallery
   const [galleryAssets, setGalleryAssets] = useState<ProjectGalleryAsset[]>([]);
+  const [mediaSubTab, setMediaSubTab] = useState<"image" | "youtube" | "soundcloud" | "document">("image");
   const [newAssetType, setNewAssetType] = useState<ProjectGalleryAsset["mediaType"]>("image");
   const [newAssetFileName, setNewAssetFileName] = useState("");
   const [newAssetUrl, setNewAssetUrl] = useState("");
+  const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [tempYouTubeInput, setTempYouTubeInput] = useState("");
+  const [soundCloudUrl, setSoundCloudUrl] = useState("");
+  const [tempSoundCloudInput, setTempSoundCloudInput] = useState("");
   const [previewingAsset, setPreviewingAsset] = useState<ProjectGalleryAsset | null>(null);
 
   // Skills & Tools
@@ -215,6 +231,20 @@ export function CreateProjectModal({
           ""
       );
 
+      const initialYt =
+        initialProject.youtubeUrl ||
+        (meta.youtubeUrl as string) ||
+        (meta.youtubeVideoId ? `https://www.youtube.com/watch?v=${meta.youtubeVideoId}` : "");
+      setYoutubeUrl(initialYt);
+      setTempYouTubeInput(initialYt);
+
+      const initialSc =
+        initialProject.soundCloudUrl ||
+        (meta.soundCloudUrl as string) ||
+        "";
+      setSoundCloudUrl(initialSc);
+      setTempSoundCloudInput(initialSc);
+
       const contribs =
         initialProject.contributors ||
         (meta.credits as ProjectContributorItem[]) ||
@@ -251,6 +281,10 @@ export function CreateProjectModal({
       setColorProfile("Display P3");
       setExternalUrl("");
       setExternalUrlLabel("");
+      setYoutubeUrl("");
+      setTempYouTubeInput("");
+      setSoundCloudUrl("");
+      setTempSoundCloudInput("");
       setContributors([]);
     }
     setErrorNotice(null);
@@ -272,6 +306,74 @@ export function CreateProjectModal({
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  // Set an asset or YouTube thumbnail as project cover
+  const handleSetAsCover = (asset: ProjectGalleryAsset) => {
+    if (asset.mediaType === "image" && asset.mediaUrl) {
+      setCoverUrl(asset.mediaUrl);
+      if (!coverAlt) setCoverAlt(asset.fileName);
+    } else if (asset.mediaType === "video") {
+      const yId = asset.youtubeId || extractYouTubeId(asset.mediaUrl);
+      const thumb = yId
+        ? getYouTubeThumbnail(yId, "maxres") || getYouTubeThumbnail(yId, "hq")
+        : asset.posterUrl;
+      if (thumb) {
+        setCoverUrl(thumb);
+        if (!coverAlt) setCoverAlt(`${title.trim() || "Video"} YouTube cover`);
+      }
+    }
+  };
+
+  const handleAddYouTubeVideo = (customUrl?: string) => {
+    const raw = (customUrl || tempYouTubeInput).trim();
+    const yId = extractYouTubeId(raw);
+    if (!yId) {
+      setErrorNotice("Please enter a valid YouTube video URL (e.g. https://www.youtube.com/watch?v=...)");
+      return;
+    }
+    const thumb = getYouTubeThumbnail(yId, "hq") || "";
+    const newAsset: ProjectGalleryAsset = {
+      id: `yt-${Date.now()}`,
+      mediaType: "video",
+      fileName: `${title.trim() || "Creative Video"} (YouTube)`,
+      mediaUrl: raw,
+      posterUrl: thumb,
+      youtubeId: yId,
+      fileSize: 0,
+      mimeType: "video/mp4",
+    };
+    setGalleryAssets((prev) => [...prev, newAsset]);
+    setYoutubeUrl(raw);
+    setTempYouTubeInput("");
+
+    // If current cover is default placeholder, automatically set this YouTube thumbnail as cover
+    if (!coverUrl || isDefaultPlaceholderCover(coverUrl)) {
+      setCoverUrl(thumb);
+      if (!coverAlt) setCoverAlt(`${title.trim() || "Video"} YouTube cover`);
+    }
+    setErrorNotice(null);
+  };
+
+  const handleAddSoundCloudAudio = (customUrl?: string) => {
+    const raw = (customUrl || tempSoundCloudInput).trim();
+    if (!isSoundCloudUrl(raw)) {
+      setErrorNotice("Please enter a valid SoundCloud track URL (e.g. https://soundcloud.com/artist/track)");
+      return;
+    }
+    const newAsset: ProjectGalleryAsset = {
+      id: `sc-${Date.now()}`,
+      mediaType: "audio",
+      fileName: `${title.trim() || "Creative Audio"} (SoundCloud Track)`,
+      mediaUrl: raw,
+      soundCloudUrl: raw,
+      fileSize: 0,
+      mimeType: "audio/mp3",
+    };
+    setGalleryAssets((prev) => [...prev, newAsset]);
+    setSoundCloudUrl(raw);
+    setTempSoundCloudInput("");
+    setErrorNotice(null);
   };
 
   // Gallery Asset Handlers
@@ -462,6 +564,9 @@ export function CreateProjectModal({
       colorProfile: colorProfile.trim() || undefined,
       externalUrl: externalUrl.trim() || undefined,
       externalUrlLabel: externalUrlLabel.trim() || undefined,
+      youtubeUrl: youtubeUrl.trim() || undefined,
+      soundCloudUrl: soundCloudUrl.trim() || undefined,
+      deployedUrl: externalUrl.trim() || undefined,
       contributors,
       metadata: {
         ...(initialProject?.metadata || {}),
@@ -478,6 +583,9 @@ export function CreateProjectModal({
         projectUrl: externalUrl.trim() || undefined,
         externalUrl: externalUrl.trim() || undefined,
         externalUrlLabel: externalUrlLabel.trim() || undefined,
+        youtubeUrl: youtubeUrl.trim() || undefined,
+        soundCloudUrl: soundCloudUrl.trim() || undefined,
+        deployedUrl: externalUrl.trim() || undefined,
         skills,
         tools,
         software: tools,
@@ -694,6 +802,19 @@ export function CreateProjectModal({
                           {preset.label}
                         </button>
                       ))}
+                      {youtubeUrl && extractYouTubeId(youtubeUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ytThumb = getYouTubeThumbnail(youtubeUrl);
+                            if (ytThumb) setCoverUrl(ytThumb);
+                          }}
+                          className="rounded-full px-2.5 py-0.5 text-[10.5px] border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors inline-flex items-center gap-1"
+                        >
+                          <Film className="h-2.5 w-2.5" />
+                          <span>Use YouTube Thumbnail</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -761,68 +882,266 @@ export function CreateProjectModal({
           {/* TAB 3: MEDIA & GALLERY */}
           {activeTab === "media" && (
             <div className="space-y-5">
-              <div className="rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]/40 p-4 space-y-3">
+              {/* Adaptive Discipline Guidance Banner */}
+              <div className="rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]/50 p-4 flex items-start gap-3">
+                <div className="h-8 w-8 rounded-xl bg-[#203B35] text-[#FAF8F3] flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles className="h-4 w-4 text-[#9DB5A5]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-semibold text-[#203B35]">
+                      {discipline} Media Collection
+                    </h4>
+                    <span className="font-mono text-[10px] text-[#5D635F] uppercase bg-white/70 px-2 py-0.5 rounded-full border border-[#203B35]/10">
+                      Adaptive
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#5D635F] leading-relaxed">
+                    {discipline === "Video" || discipline === "Animation"
+                      ? "CreativeSpace uses YouTube for video hosting. Provide your YouTube URL below to extract the video ID and thumbnail, generating an embedded player that plays directly inside CreativeSpace without redirecting."
+                      : discipline === "Music & Audio"
+                      ? "CreativeSpace uses SoundCloud for audio hosting. Provide your SoundCloud track URL below to generate an approved embedded player that visitors can play directly within CreativeSpace (with no autoplay)."
+                      : discipline === "UI/UX"
+                      ? "For web and interface designs, upload UI screenshots to this gallery and enter your deployed live website URL (e.g. Vercel) in the Links & Credits tab."
+                      : "Upload high-resolution images or plates to be stored in Supabase Storage. You can also attach YouTube videos, SoundCloud audio, or PDF documents."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Add Media Subtabs */}
+              <div className="rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]/40 p-4 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="font-serif text-sm font-normal text-[#203B35]">
                     Add Asset to Gallery
                   </h3>
-                  <span className="text-[11px] text-[#5D635F]">
-                    Images, Videos, Audio tracks, Documents
-                  </span>
+                  <div className="flex items-center gap-1 bg-[#FAF8F3] p-1 rounded-full border border-[#203B35]/10 text-xs">
+                    {(
+                      [
+                        { id: "image", label: "Image", icon: ImageIcon },
+                        { id: "youtube", label: "YouTube Video", icon: Film },
+                        { id: "soundcloud", label: "SoundCloud Audio", icon: Music },
+                        { id: "document", label: "Document", icon: FileText },
+                      ] as const
+                    ).map((sub) => {
+                      const Icon = sub.icon;
+                      const isActive = mediaSubTab === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => setMediaSubTab(sub.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-all ${
+                            isActive
+                              ? "bg-[#203B35] text-[#FAF8F3] shadow-sm"
+                              : "text-[#5D635F] hover:text-[#203B35]"
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                  <select
-                    value={newAssetType}
-                    onChange={(e) =>
-                      setNewAssetType(e.target.value as ProjectGalleryAsset["mediaType"])
-                    }
-                    className="rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  >
-                    <option value="image">Image Asset</option>
-                    <option value="video">Video / Motion</option>
-                    <option value="audio">Audio Track</option>
-                    <option value="document">Document (PDF/Zip)</option>
-                  </select>
+                {/* Subtab 1: Image Asset */}
+                {mediaSubTab === "image" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newAssetFileName}
+                        onChange={(e) => setNewAssetFileName(e.target.value)}
+                        placeholder="Image title or plate label..."
+                        className="rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={newAssetUrl}
+                        onChange={(e) => setNewAssetUrl(e.target.value)}
+                        placeholder="Image URL (or upload local file below)..."
+                        className="rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] font-mono focus:border-[#203B35] focus:outline-none"
+                      />
+                    </div>
 
-                  <input
-                    type="text"
-                    value={newAssetFileName}
-                    onChange={(e) => setNewAssetFileName(e.target.value)}
-                    placeholder="File Title or Name..."
-                    className="sm:col-span-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  />
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Image File (Supabase Storage)</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleAssetFileUpload}
+                        />
+                      </label>
 
-                  <input
-                    type="text"
-                    value={newAssetUrl}
-                    onChange={(e) => setNewAssetUrl(e.target.value)}
-                    placeholder="Media URL..."
-                    className="sm:col-span-2 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] font-mono focus:border-[#203B35] focus:outline-none"
-                  />
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewAssetType("image");
+                          handleAddGalleryAsset();
+                        }}
+                        disabled={!newAssetUrl.trim() && !newAssetFileName.trim()}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-40 transition-colors"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add Image</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>Upload Local File</span>
-                    <input
-                      type="file"
-                      accept="image/*,video/*,audio/*,.pdf,.zip,.json,.md"
-                      className="hidden"
-                      onChange={handleAssetFileUpload}
-                    />
-                  </label>
+                {/* Subtab 2: YouTube Video */}
+                {mediaSubTab === "youtube" && (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-medium text-[#203B35]">
+                        YouTube Video URL
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="url"
+                          value={tempYouTubeInput}
+                          onChange={(e) => setTempYouTubeInput(e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                          className="flex-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs font-mono text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddYouTubeVideo()}
+                          disabled={!extractYouTubeId(tempYouTubeInput)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-40 transition-colors"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Add Video</span>
+                        </button>
+                      </div>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={handleAddGalleryAsset}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add to Gallery</span>
-                  </button>
-                </div>
+                    {/* Live YouTube Extraction & Thumbnail Preview */}
+                    {extractYouTubeId(tempYouTubeInput) && (
+                      <div className="rounded-xl border border-[#203B35]/15 bg-[#FAF8F3] p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fade-in">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative aspect-video w-24 rounded-lg overflow-hidden bg-black/10 shrink-0 border border-black/10">
+                            <img
+                              src={getYouTubeThumbnail(tempYouTubeInput, "hq")!}
+                              alt="YouTube Thumbnail Preview"
+                              className="h-full w-full object-cover"
+                            />
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                              <Play className="h-4 w-4 fill-white text-white" />
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] text-[#203B35] font-semibold truncate">
+                              ID: {extractYouTubeId(tempYouTubeInput)}
+                            </p>
+                            <p className="text-[11px] text-[#5D635F]">
+                              Embedded player plays directly inside CreativeSpace.
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const yId = extractYouTubeId(tempYouTubeInput);
+                            if (yId) {
+                              const thumb = getYouTubeThumbnail(yId, "maxres") || getYouTubeThumbnail(yId, "hq") || "";
+                              setCoverUrl(thumb);
+                              setCoverAlt(`${title.trim() || "Video"} YouTube cover`);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/20 bg-[#EFECE2] px-3 py-1.5 text-[11px] font-medium text-[#203B35] hover:bg-[#FAF8F3] transition-colors shrink-0"
+                        >
+                          <Sparkles className="h-3 w-3 text-[#4E9F76]" />
+                          <span>Use as Project Cover</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Subtab 3: SoundCloud Audio */}
+                {mediaSubTab === "soundcloud" && (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-medium text-[#203B35]">
+                        SoundCloud Track URL
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="url"
+                          value={tempSoundCloudInput}
+                          onChange={(e) => setTempSoundCloudInput(e.target.value)}
+                          placeholder="https://soundcloud.com/artist/track-name"
+                          className="flex-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs font-mono text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddSoundCloudAudio()}
+                          disabled={!isSoundCloudUrl(tempSoundCloudInput)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-40 transition-colors"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Add Audio</span>
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#5D635F]">
+                      SoundCloud audio embeds load with no autoplay. Visitors listen directly inside CreativeSpace.
+                    </p>
+                  </div>
+                )}
+
+                {/* Subtab 4: Documents & Attachments */}
+                {mediaSubTab === "document" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newAssetFileName}
+                        onChange={(e) => setNewAssetFileName(e.target.value)}
+                        placeholder="Document title (e.g. Exhibition Spec Sheet.pdf)..."
+                        className="rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={newAssetUrl}
+                        onChange={(e) => setNewAssetUrl(e.target.value)}
+                        placeholder="Document URL or upload file..."
+                        className="rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] font-mono focus:border-[#203B35] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Local Document (PDF/Zip)</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.zip,.json,.md,.txt"
+                          className="hidden"
+                          onChange={handleAssetFileUpload}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewAssetType("document");
+                          handleAddGalleryAsset();
+                        }}
+                        disabled={!newAssetUrl.trim() && !newAssetFileName.trim()}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-40 transition-colors"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add Document</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Gallery Assets List */}
@@ -832,7 +1151,7 @@ export function CreateProjectModal({
                     Exhibition Assets ({galleryAssets.length})
                   </h4>
                   <span className="text-[11px] text-[#5D635F]">
-                    Use arrows to reorder assets on public exhibition
+                    Preview, select cover media, and reorder assets
                   </span>
                 </div>
 
@@ -840,88 +1159,133 @@ export function CreateProjectModal({
                   <div className="rounded-2xl border border-dashed border-[#203B35]/20 bg-[#FAF8F3] p-8 text-center">
                     <ImageIcon className="mx-auto h-6 w-6 text-[#5D635F]/60 mb-2" />
                     <p className="text-xs text-[#5D635F]">
-                      No gallery assets added yet. Add multiple images, video reels, audio recordings, or PDF specs above.
+                      No gallery assets added yet. Add images, YouTube video links, SoundCloud audio, or PDF attachments above.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {galleryAssets.map((asset, idx) => (
-                      <div
-                        key={asset.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] p-3 shadow-sm hover:border-[#203B35]/30 transition-all"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="font-mono text-xs text-[#5D635F] w-4 text-center">
-                            {idx + 1}
-                          </span>
+                    {galleryAssets.map((asset, idx) => {
+                      const ytId = asset.youtubeId || (asset.mediaType === "video" ? extractYouTubeId(asset.mediaUrl) : null);
+                      const isCover =
+                        coverUrl === asset.mediaUrl ||
+                        (ytId && coverUrl?.includes(ytId)) ||
+                        coverUrl === asset.posterUrl;
 
-                          <div className="relative h-10 w-10 rounded-lg overflow-hidden bg-[#EFECE2] shrink-0 border border-[#203B35]/10 flex items-center justify-center">
-                            {asset.mediaType === "image" ? (
-                              <img
-                                src={asset.mediaUrl}
-                                alt={asset.fileName}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : asset.mediaType === "video" ? (
-                              <Film className="h-5 w-5 text-[#203B35]" />
-                            ) : asset.mediaType === "audio" ? (
-                              <Music className="h-5 w-5 text-[#203B35]" />
-                            ) : (
-                              <FileText className="h-5 w-5 text-[#203B35]" />
-                            )}
-                          </div>
+                      return (
+                        <div
+                          key={asset.id}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] p-3 shadow-sm hover:border-[#203B35]/30 transition-all"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="font-mono text-xs text-[#5D635F] w-4 text-center">
+                              {idx + 1}
+                            </span>
 
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-medium text-[#203B35]">
-                              {asset.fileName}
-                            </p>
-                            <div className="flex items-center gap-2 font-mono text-[10px] text-[#5D635F]">
-                              <span className="uppercase">{asset.mediaType}</span>
-                              <span>·</span>
-                              <span className="truncate max-w-[200px]">{asset.mediaUrl}</span>
+                            <div className="relative h-11 w-11 rounded-xl overflow-hidden bg-[#EFECE2] shrink-0 border border-[#203B35]/10 flex items-center justify-center">
+                              {asset.mediaType === "image" ? (
+                                <img
+                                  src={asset.mediaUrl}
+                                  alt={asset.fileName}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : ytId ? (
+                                <div className="relative h-full w-full bg-black">
+                                  <img
+                                    src={asset.posterUrl || getYouTubeThumbnail(ytId, "hq") || ""}
+                                    alt={asset.fileName}
+                                    className="h-full w-full object-cover opacity-80"
+                                  />
+                                  <Play className="absolute inset-0 m-auto h-4 w-4 fill-white text-white" />
+                                </div>
+                              ) : asset.mediaType === "video" ? (
+                                <Film className="h-5 w-5 text-[#203B35]" />
+                              ) : asset.mediaType === "audio" ? (
+                                <div className="h-full w-full bg-[#E5A93C]/20 flex items-center justify-center">
+                                  <Music className="h-5 w-5 text-[#8E5A1C]" />
+                                </div>
+                              ) : (
+                                <FileText className="h-5 w-5 text-[#203B35]" />
+                              )}
+                            </div>
+
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-medium text-[#203B35]">
+                                {asset.fileName}
+                              </p>
+                              <div className="flex items-center gap-2 font-mono text-[10px] text-[#5D635F]">
+                                {ytId ? (
+                                  <span className="text-red-600 font-bold">YOUTUBE</span>
+                                ) : isSoundCloudUrl(asset.mediaUrl) ? (
+                                  <span className="text-[#8E5A1C] font-bold">SOUNDCLOUD</span>
+                                ) : (
+                                  <span className="uppercase">{asset.mediaType}</span>
+                                )}
+                                <span>·</span>
+                                <span className="truncate max-w-[180px] sm:max-w-[260px]">
+                                  {asset.mediaUrl}
+                                </span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        {/* Controls: Reorder, Preview, Remove */}
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleMoveAsset(idx, "up")}
-                            disabled={idx === 0}
-                            aria-label="Move asset up"
-                            className="p-1.5 rounded-lg text-[#5D635F] hover:bg-[#EFECE2] disabled:opacity-30 disabled:hover:bg-transparent"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveAsset(idx, "down")}
-                            disabled={idx === galleryAssets.length - 1}
-                            aria-label="Move asset down"
-                            className="p-1.5 rounded-lg text-[#5D635F] hover:bg-[#EFECE2] disabled:opacity-30 disabled:hover:bg-transparent"
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewingAsset(asset)}
-                            aria-label="Preview asset"
-                            className="p-1.5 rounded-lg text-[#203B35] hover:bg-[#EFECE2]"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAsset(asset.id)}
-                            aria-label="Remove asset"
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {/* Controls: Select as Cover, Reorder, Preview, Remove */}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {/* Cover Media Selector */}
+                            {(asset.mediaType === "image" || ytId) && (
+                              isCover ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#4E9F76]/15 text-[#203B35] px-2.5 py-1 text-[10.5px] font-semibold border border-[#4E9F76]/30">
+                                  <Check className="h-3 w-3 text-[#4E9F76]" />
+                                  <span>Cover Media</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetAsCover(asset)}
+                                  className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-2.5 py-1 text-[10.5px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
+                                >
+                                  Set as Cover
+                                </button>
+                              )
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleMoveAsset(idx, "up")}
+                              disabled={idx === 0}
+                              aria-label="Move asset up"
+                              className="p-1.5 rounded-lg text-[#5D635F] hover:bg-[#EFECE2] disabled:opacity-30 disabled:hover:bg-transparent"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveAsset(idx, "down")}
+                              disabled={idx === galleryAssets.length - 1}
+                              aria-label="Move asset down"
+                              className="p-1.5 rounded-lg text-[#5D635F] hover:bg-[#EFECE2] disabled:opacity-30 disabled:hover:bg-transparent"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewingAsset(asset)}
+                              aria-label="Preview asset"
+                              className="p-1.5 rounded-lg text-[#203B35] hover:bg-[#EFECE2]"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAsset(asset.id)}
+                              aria-label="Remove asset"
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1323,13 +1687,30 @@ export function CreateProjectModal({
 
         {/* Bottom Actions Chrome */}
         <div className="flex shrink-0 items-center justify-between border-t border-[#203B35]/12 bg-[#FAF8F3] px-6 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35] transition-colors"
-          >
-            Cancel
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35] transition-colors"
+            >
+              Cancel
+            </button>
+            {initialProject && onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete "${initialProject.title}"?`)) {
+                    onDelete(initialProject.id);
+                    onClose();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete Project</span>
+              </button>
+            )}
+          </div>
 
           <div className="flex items-center gap-2.5">
             <button
@@ -1388,19 +1769,46 @@ export function CreateProjectModal({
                   className="max-h-[55vh] w-auto object-contain"
                 />
               ) : previewingAsset.mediaType === "video" ? (
-                <video
-                  src={previewingAsset.mediaUrl}
-                  controls
-                  className="max-h-[55vh] w-full"
-                />
-              ) : previewingAsset.mediaType === "audio" ? (
-                <div className="p-8 w-full bg-[#FAF8F3]">
-                  <audio
+                previewingAsset.youtubeId || extractYouTubeId(previewingAsset.mediaUrl) ? (
+                  <div className="relative aspect-video w-full">
+                    <iframe
+                      src={getYouTubeEmbedUrl(previewingAsset.youtubeId || previewingAsset.mediaUrl) || undefined}
+                      title={previewingAsset.fileName}
+                      className="h-full w-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : (
+                  <video
                     src={previewingAsset.mediaUrl}
                     controls
-                    className="w-full"
+                    className="max-h-[55vh] w-full"
                   />
-                </div>
+                )
+              ) : previewingAsset.mediaType === "audio" ? (
+                previewingAsset.soundCloudUrl || isSoundCloudUrl(previewingAsset.mediaUrl) ? (
+                  <div className="w-full bg-[#FAF8F3] p-4">
+                    <iframe
+                      width="100%"
+                      height="166"
+                      scrolling="no"
+                      frameBorder="no"
+                      allow="autoplay"
+                      src={getSoundCloudEmbedUrl(previewingAsset.soundCloudUrl || previewingAsset.mediaUrl) || undefined}
+                      title={previewingAsset.fileName}
+                      className="rounded-xl shadow-sm border-0 w-full"
+                    />
+                  </div>
+                ) : (
+                  <div className="p-8 w-full bg-[#FAF8F3]">
+                    <audio
+                      src={previewingAsset.mediaUrl}
+                      controls
+                      className="w-full"
+                    />
+                  </div>
+                )
               ) : (
                 <div className="p-12 text-center text-[#FAF8F3] space-y-2">
                   <FileText className="mx-auto h-12 w-12 text-[#9DB5A5]" />
@@ -1433,6 +1841,7 @@ interface PublishPostModalProps {
   onClose: () => void;
   onSubmit: (post: Partial<ProfilePostItem>) => void;
   availableProjects: ProfileProjectItem[];
+  initialPost?: (Partial<ProfilePostItem> & { type?: string; description?: string | null; projectId?: string | null }) | null;
 }
 
 export function PublishPostModal({
@@ -1440,6 +1849,7 @@ export function PublishPostModal({
   onClose,
   onSubmit,
   availableProjects,
+  initialPost,
 }: PublishPostModalProps) {
   const [kind, setKind] = useState<ProfilePostItem["kind"]>("Studio Note");
   const [title, setTitle] = useState("");
@@ -1447,22 +1857,50 @@ export function PublishPostModal({
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [tagsInput, setTagsInput] = useState("process, gouache");
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    if (initialPost) {
+      const derivedKind: ProfilePostItem["kind"] =
+        initialPost.kind ||
+        (initialPost.type === "WorkInProgress"
+          ? "Process Log"
+          : initialPost.type === "CreativeDiscussion"
+          ? "Critique Request"
+          : "Studio Note");
+      setKind(derivedKind);
+      setTitle(initialPost.title || "");
+      setContent(initialPost.description || initialPost.content || "");
+      setSelectedProjectId(
+        initialPost.projectId || initialPost.projectRef?.id || ""
+      );
+      setTagsInput(
+        Array.isArray(initialPost.tags) ? initialPost.tags.join(", ") : ""
+      );
+    } else {
+      setKind("Studio Note");
+      setTitle("");
+      setContent("");
+      setSelectedProjectId("");
+      setTagsInput("process, gouache");
+    }
+  }, [isOpen, initialPost]);
+
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitWithStatus = (status: "Published" | "Draft") => {
     if (!content.trim()) return;
 
     const projectRef = availableProjects.find((p) => p.id === selectedProjectId);
 
     onSubmit({
-      id: `post-${Date.now()}`,
+      id: initialPost?.id || `post-${Date.now()}`,
       kind,
       title: title.trim() || undefined,
       content: content.trim(),
-      createdAt: "Just now",
-      likeCount: 0,
-      comments: [],
+      status,
+      createdAt: initialPost?.createdAt || "Just now",
+      likeCount: initialPost?.likeCount || 0,
+      comments: initialPost?.comments || [],
       tags: tagsInput
         .split(",")
         .map((t) => t.trim().toLowerCase())
@@ -1476,6 +1914,11 @@ export function PublishPostModal({
         : undefined,
     });
     onClose();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitWithStatus("Published");
   };
 
   return (
@@ -1596,10 +2039,17 @@ export function PublishPostModal({
               Cancel
             </button>
             <button
+              type="button"
+              onClick={() => submitWithStatus("Draft")}
+              className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-4 py-2 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
+            >
+              Save Draft
+            </button>
+            <button
               type="submit"
               className="rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
             >
-              Publish Post
+              {initialPost ? "Save Changes" : "Publish Post"}
             </button>
           </div>
         </form>
@@ -1616,12 +2066,16 @@ interface CreateServiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (service: Partial<ProfileServiceItem>) => void;
+  onDelete?: (serviceId: string) => void;
+  initialService?: ProfileServiceItem | null;
 }
 
 export function CreateServiceModal({
   isOpen,
   onClose,
   onSubmit,
+  onDelete,
+  initialService,
 }: CreateServiceModalProps) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Illustration");
@@ -1631,6 +2085,27 @@ export function CreateServiceModal({
   const [shortDesc, setShortDesc] = useState("");
   const [isPublished, setIsPublished] = useState(true);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    if (initialService) {
+      setTitle(initialService.title || "");
+      setCategory(initialService.category || "Illustration");
+      setPriceAmount(initialService.priceAmount ?? 450);
+      setPricingModel(initialService.pricingModel || "Fixed price");
+      setDuration(initialService.estimatedDuration || "1-2 weeks");
+      setShortDesc(initialService.shortDescription || "");
+      setIsPublished(initialService.isPublished ?? true);
+    } else {
+      setTitle("");
+      setCategory("Illustration");
+      setPriceAmount(450);
+      setPricingModel("Fixed price");
+      setDuration("1-2 weeks");
+      setShortDesc("");
+      setIsPublished(true);
+    }
+  }, [isOpen, initialService]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1638,29 +2113,33 @@ export function CreateServiceModal({
     if (!title.trim()) return;
 
     onSubmit({
-      id: `srv-${Date.now()}`,
+      id: initialService?.id || `srv-${Date.now()}`,
       title: title.trim(),
       category,
       shortDescription:
         shortDesc.trim() || "Commission offering crafted in studio atelier.",
       fullDescription:
+        initialService?.fullDescription ||
+        shortDesc.trim() ||
         "Comprehensive service package tailored to creative commissions.",
-      coverUrl: "/images/landing/artwork-illustration.jpg",
+      coverUrl: initialService?.coverUrl || "/images/landing/artwork-illustration.jpg",
       coverAlt: title.trim(),
       pricingModel,
       priceAmount,
-      currency: "USD",
+      currency: initialService?.currency || "USD",
       estimatedDuration: duration,
-      availabilityStatus: "Available",
-      availabilityDetail: "Booking active slots this quarter",
-      sessionFormat: "Async milestone reviews + kickoff call",
-      minNotice: "72 hours notice",
-      revisionsIncluded: "2 structured review rounds",
-      deliverables: [
-        "High-resolution production files",
-        "Color-graded print plates",
-        "Commercial usage summary",
-      ],
+      availabilityStatus: initialService?.availabilityStatus || "Available",
+      availabilityDetail: initialService?.availabilityDetail || "Booking active slots this quarter",
+      sessionFormat: initialService?.sessionFormat || "Async milestone reviews + kickoff call",
+      minNotice: initialService?.minNotice || "72 hours notice",
+      revisionsIncluded: initialService?.revisionsIncluded || "2 structured review rounds",
+      deliverables: initialService?.deliverables?.length
+        ? initialService.deliverables
+        : [
+            "High-resolution production files",
+            "Color-graded print plates",
+            "Commercial usage summary",
+          ],
       isPublished,
     });
     onClose();
@@ -1683,7 +2162,7 @@ export function CreateServiceModal({
           </div>
           <div>
             <h2 className="font-serif text-xl font-normal text-[#203B35]">
-              Create Creative Service
+              {initialService ? "Edit Creative Service" : "Create Creative Service"}
             </h2>
             <p className="text-xs text-[#5D635F]">
               Define a bookable offering for clients and collaborators.
@@ -1802,20 +2281,37 @@ export function CreateServiceModal({
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
-            >
-              Create Service
-            </button>
+          <div className="pt-2 flex items-center justify-between gap-2.5">
+            <div>
+              {initialService && onDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDelete(initialService.id);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-[#ae361c] hover:bg-[#ae361c]/10 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
+              >
+                {initialService ? "Save Changes" : "Create Service"}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -1857,13 +2353,13 @@ export function StartIdeaModal({
       stage: "Spark",
       stageProgress: 20,
       role: "Owner",
-      leadName: "Anya Sharma",
-      leadUsername: "anya_art",
+      leadName: "Creator",
+      leadUsername: "creator",
       collaborators: [
         {
-          name: "Anya Sharma",
-          username: "anya_art",
-          initials: "AS",
+          name: "Creator",
+          username: "creator",
+          initials: "CR",
           tone: "#203B35",
           accent: "#C8BDE0",
           role: "Lead & Visuals",
@@ -1993,6 +2489,7 @@ interface BookingDetailModalProps {
   onSelectToProceed?: (id: string) => void;
   onReleaseSelection?: (id: string) => void;
   onConfirmBooking?: (id: string) => void;
+  onCompleteBooking?: (id: string) => void;
   onDecline: (id: string) => void;
   onOpenAlternative?: (booking: UnifiedBookingItem, actorRole: "creator" | "client") => void;
   onAcceptAlternative?: (id: string, actor: "creator" | "client") => void;
@@ -2006,6 +2503,7 @@ export function BookingDetailModal({
   onSelectToProceed,
   onReleaseSelection,
   onConfirmBooking,
+  onCompleteBooking,
   onDecline,
   onOpenAlternative,
   onAcceptAlternative,
@@ -2411,6 +2909,19 @@ export function BookingDetailModal({
                   </>
                 )}
               </>
+            )}
+
+            {isIncoming && isConfirmed && onCompleteBooking && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCompleteBooking(booking.id);
+                  onClose();
+                }}
+                className="rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors"
+              >
+                Mark Completed
+              </button>
             )}
 
             {/* MESSAGE ACTION (FOR SELECTED, CONFIRMED, OR COMPLETED) */}

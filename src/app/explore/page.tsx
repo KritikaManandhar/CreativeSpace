@@ -1,22 +1,42 @@
+import React, { Suspense } from "react";
 import type { Metadata } from "next";
-import { TemporaryPagePlaceholder } from "@/components/placeholder/TemporaryPagePlaceholder";
+import { ExploreClient } from "@/components/explore/ExploreClient";
+import { getExploreInitialData } from "@/lib/exploreBackend";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Explore — Discover Ideas & Creators | CreativeSpace",
+  title: "Explore — Discover Creators, Projects, Posts, Services & Ideas | CreativeSpace",
   description:
-    "Discover ideas, meet creators, and find inspiration in every corner of creativity. Explore trending projects, independent practitioners, and curated collections.",
+    "Explore independent creators, curated projects, studio notes, bespoke atelier services, and open collaborative ideas across creative disciplines on CreativeSpace.",
 };
 
-export default function Page() {
+interface ExplorePageProps {
+  searchParams?: Promise<{
+    q?: string;
+    category?: string;
+    discipline?: string;
+  }> | {
+    q?: string;
+    category?: string;
+    discipline?: string;
+  };
+}
+
+export default async function ExplorePage({ searchParams }: ExplorePageProps) {
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const data = await getExploreInitialData();
+
   return (
-    <TemporaryPagePlaceholder
-      title="Explore"
-      routeLabel="/explore"
-      description="Old explore discovery gallery and mock dataset have been removed for upcoming redesign. Public discovery and search endpoints remain active."
-      contextItems={[
-        { label: "Extracted Logic", value: "src/lib/features/discover.ts" },
-        { label: "Backend APIs", value: "/api/discover, /api/search" },
-      ]}
-    />
+    <Suspense fallback={null}>
+      <ExploreClient
+        initialProjects={data.projects}
+        initialCreators={data.creators}
+        initialPosts={data.posts}
+        initialServices={data.services}
+        initialIdeas={data.ideas}
+        initialSearchQuery={resolvedSearchParams?.q}
+      />
+    </Suspense>
   );
 }

@@ -262,6 +262,21 @@ Declined and Expired are negotiation outcomes. They must not be represented as a
 
 A failed negotiation does not automatically cancel an otherwise valid booking request.
 
+### BOOK-013 — Booking Negotiation Requester Notification (Existing DEC-016)
+**Status: APPROVED**
+
+When a requester selects a time slot currently held during another active alternative-time negotiation, the requester must see an informational notice before submitting the booking request.
+
+The requester can still submit the request. It remains pending and cannot be confirmed while the slot is held by the active negotiation.
+
+The notice must update or disappear when the hold is released.
+
+Approved notice wording:
+
+"This time slot is temporarily reserved while another booking request is being negotiated. You can still submit your booking request, but it cannot be confirmed until the slot becomes available."
+
+Do not leave DEC-016 unresolved.
+
 ## 3.3 Idea Collaboration
 
 ### IDEA-001 — Idea Owner Invitations
@@ -680,24 +695,6 @@ Internal pages may be harmonized with the existing design system, but this does 
 
 The following matters have not been finalized. They must remain explicitly unresolved until the stakeholder decides them.
 
-## OPEN-001 — DEC-016: Notification to New Booking Requesters During Negotiation Holds
-**Status: OPEN**
-
-The underlying booking rule is approved:
-- During active alternative-time negotiation, S1 and S2 are held.
-- New inbound requests for those slots may enter the pending queue.
-- Such requests cannot be confirmed in conflict with the active holds.
-
-The unresolved question is whether a new requester should receive an informational notice explaining that the requested slot is temporarily held during another booking negotiation.
-
-Do not assume that the notification is required or that it is excluded.
-
-A possible wording has previously been suggested:
-
-"This time slot is temporarily reserved while another booking request is being negotiated. You can still submit a request, but it cannot be confirmed until the slot becomes available."
-
-This is a proposed message only, not an approved final requirement.
-
 ## OPEN-002 — DEC-018: Public Visibility Rules for Idea Lifecycle Statuses
 **Status: OPEN**
 
@@ -782,9 +779,8 @@ Antigravity must not introduce the following as approved CreativeSpace requireme
 20. Guaranteed promotion reach, ranking, impressions, engagement, or conversions.
 21. Unapproved promotional prices, durations, or packages.
 22. Unapproved public visibility rules for In Progress, Completed, and Archived Ideas.
-23. Unapproved notification behavior for new booking requesters during active negotiation.
-24. Unapproved historical deletion behavior following entire Project deletion.
-25. A landing page redesign that changes the existing approved visual identity.
+23. Unapproved historical deletion behavior following entire Project deletion.
+24. A landing page redesign that changes the existing approved visual identity.
 
 # 7. Mandatory BRD Reconciliation Requirements
 
@@ -799,7 +795,7 @@ At minimum, update the existing decision register as follows:
 | Existing Decision | Required Status |
 |---|---|
 | DEC-015 — Reopening Completed/Archived Ideas | APPROVED |
-| DEC-016 — Booking negotiation requester notification | OPEN |
+| DEC-016 — Booking negotiation requester notification | APPROVED |
 | DEC-017 — Bidirectional alternative-time negotiation | APPROVED |
 | DEC-018 — Idea lifecycle visibility | OPEN |
 | DEC-019 — In Progress to Recruiting transition | APPROVED |
@@ -820,6 +816,7 @@ Review all relevant sections, including:
 - Negotiation timers.
 - Simultaneous slot holds.
 - New inbound requests during holds.
+- Requester informational notice during active negotiation holds (DEC-016).
 - Negotiation acceptance, decline, and timeout.
 - Booking and negotiation state diagrams.
 - Business Rules Repository.
@@ -827,6 +824,8 @@ Review all relevant sections, including:
 - Glossary.
 
 Ensure all sections express the same rules.
+
+Ensure DEC-016 is marked approved everywhere.
 
 The alternative-time negotiation diagram must show bidirectional counter-proposals, not merely a creator proposal followed by a client decision.
 
@@ -1046,8 +1045,8 @@ The revised BRD may be submitted for stakeholder approval only when:
 1. Every approved decision is accurately reflected.
 2. Every relevant BRD section has been reconciled.
 3. All affected diagrams and written workflows agree.
-4. DEC-015, DEC-017, DEC-019, and DEC-020 are approved throughout the document.
-5. DEC-016, DEC-018, and DEC-021 remain open with their unresolved questions clearly stated.
+4. DEC-015, DEC-016, DEC-017, DEC-019, and DEC-020 are approved throughout the document.
+5. DEC-018 and DEC-021 remain open with their unresolved questions clearly stated.
 6. Deferred decisions have not been invented or incorrectly finalized.
 7. No rejected assumptions have been introduced.
 8. The independent consistency audit has been completed.

@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MotionConfig, AnimatePresence, motion } from "framer-motion";
-import { Eye, PencilLine, RotateCcw, Sparkles, X } from "lucide-react";
+import { Eye, RotateCcw, Sparkles, X } from "lucide-react";
 import {
   deriveInitials,
+  isIdeaVisibleForPerspective,
+  isPostVisibleForPerspective,
   resolveMockProfile,
-  SAMPLE_PROFILE_LINKS,
   type ProfilePerspective,
   type ProfilePostComment,
   type ProfilePostItem,
@@ -21,6 +21,7 @@ import { ProfileShowcaseTabs, type ProfileTab } from "./ProfileShowcaseTabs";
 import { EditProfileModal } from "./EditProfileModal";
 import { SocialNetworkModal } from "./ProfileModals";
 import type { ProfileDisplayProject } from "./ProfileProjectCard";
+import type { ProfileDisplayIdea } from "./ProfileIdeaCard";
 import { ProjectDetailModal } from "./ProjectDetailModal";
 import { ServiceDetailModal } from "./ServiceDetailModal";
 import { ProfileFooter } from "./ProfileFooter";
@@ -32,6 +33,7 @@ import {
 
 export interface InitialCreatorPortfolioData {
   foundInDb: boolean;
+  isOwner?: boolean;
   creator: {
     id: string;
     username: string;
@@ -40,6 +42,7 @@ export interface InitialCreatorPortfolioData {
     avatarUrl: string | null;
     disciplines: string[];
     socialLinks: Record<string, string>;
+    publicSocialLinks?: Record<string, string>;
     joinedAt: string;
     stats: {
       createdProjects: number;
@@ -50,6 +53,9 @@ export interface InitialCreatorPortfolioData {
   } | null;
   isFollowing: boolean;
   projects: ProfileDisplayProject[];
+  posts?: ProfilePostItem[];
+  ideas?: ProfileDisplayIdea[];
+  viewerId?: string | null;
 }
 
 interface ProfilePageClientProps {
@@ -107,8 +113,15 @@ function buildHydratedProfile(
     0
   );
 
+  const postsList = initialPortfolio.posts && initialPortfolio.posts.length > 0 ? initialPortfolio.posts : base.posts;
+  const ideasList = initialPortfolio.ideas && initialPortfolio.ideas.length > 0 ? initialPortfolio.ideas : base.ideas;
+
   return {
     ...base,
+    avatarTone: base.avatarTone,
+    avatarAccent: base.avatarAccent,
+    coverUrl: base.coverUrl,
+    coverPreset: base.coverPreset,
     id: creator.id,
     username: creator.username,
     displayName: creator.displayName,
@@ -119,15 +132,35 @@ function buildHydratedProfile(
     disciplines:
       creator.disciplines.length > 0 ? creator.disciplines : base.disciplines,
     socialLinks: creator.socialLinks,
+    posts: postsList,
+    ideas: ideasList,
     stats: {
       ...base.stats,
       projects: initialPortfolio.projects.length,
+      posts: postsList.length,
+      ideas: ideasList.length,
       followers: creator.stats.followers,
       following: creator.stats.following,
       collaborations: creator.stats.collaborations,
       totalLikes: totalDbLikes,
     },
   };
+}
+
+function resolveIsAccountOwner(
+  username: string,
+  initialPortfolio?: InitialCreatorPortfolioData | null
+): boolean {
+  if (initialPortfolio?.foundInDb && initialPortfolio.creator) {
+    if (typeof initialPortfolio.isOwner === "boolean") {
+      return initialPortfolio.isOwner;
+    }
+    return Boolean(
+      initialPortfolio.viewerId &&
+        initialPortfolio.viewerId === initialPortfolio.creator.id
+    );
+  }
+  return resolveMockProfile(username).defaultPerspective === "owner";
 }
 
 function buildInitialLikesMap(projects: ProfileDisplayProject[]): Record<string, boolean> {
@@ -174,9 +207,16 @@ export function ProfilePageClient({
     return unsubscribe;
   }, [username, initialPortfolio]);
 
-  const [perspective, setPerspective] = useState<ProfilePerspective>(
-    () => resolveMockProfile(username).defaultPerspective
+  const isAccountOwner = resolveIsAccountOwner(username, initialPortfolio);
+  const [perspective, setPerspective] = useState<ProfilePerspective>(() =>
+    resolveIsAccountOwner(username, initialPortfolio) ? "owner" : "visitor"
   );
+  const effectivePerspective: ProfilePerspective = isAccountOwner
+    ? perspective
+    : "visitor";
+  const handlePerspectiveChange = (next: ProfilePerspective) => {
+    setPerspective(isAccountOwner ? next : "visitor");
+  };
   const [activeTab, setActiveTab] = useState<ProfileTab>(() => {
     if (
       initialTab === "services" ||
@@ -217,7 +257,7 @@ export function ProfilePageClient({
         const match = initialProfile.services.find((s) => s.id === initialServiceId);
         if (
           match &&
-          (match.isPublished || initialProfile.defaultPerspective === "owner")
+          (match.isPublished || resolveIsAccountOwner(username, initialPortfolio))
         ) {
           return match;
         }
@@ -246,12 +286,29 @@ export function ProfilePageClient({
   const [previewNotice, setPreviewNotice] = useState<string | null>(null);
 
   const publishedServicesCount = profile.services.filter((s) => s.isPublished).length;
+  const displayedProfile: UserProfileRecord =
+    effectivePerspective === "visitor" &&
+    initialPortfolio?.foundInDb &&
+    initialPortfolio.creator?.publicSocialLinks &&
+    !hasLocalEdits
+      ? {
+          ...profile,
+          socialLinks: initialPortfolio.creator.publicSocialLinks,
+        }
+      : profile;
+  const visiblePostsCount = displayedProfile.posts.filter((post) =>
+    isPostVisibleForPerspective(post, effectivePerspective)
+  ).length;
+  const visibleIdeasCount = displayedProfile.ideas.filter((idea) =>
+    isIdeaVisibleForPerspective(idea, effectivePerspective)
+  ).length;
 
   // Sync when navigating between `/profile/[username]` routes
   useEffect(() => {
     const fresh = resolveMockProfile(username);
+    const ownerForRoute = resolveIsAccountOwner(username, initialPortfolio);
     setProfile(buildHydratedProfile(username, initialPortfolio));
-    setPerspective(fresh.defaultPerspective);
+    setPerspective(ownerForRoute ? "owner" : "visitor");
     if (
       initialTab === "services" ||
       initialTab === "works" ||
@@ -276,7 +333,7 @@ export function ProfilePageClient({
 
     if (initialServiceId) {
       const match = fresh.services.find((s) => s.id === initialServiceId);
-      if (match && (match.isPublished || fresh.defaultPerspective === "owner")) {
+      if (match && (match.isPublished || ownerForRoute)) {
         setSelectedService(match);
         setServiceInitialMode(
           initialAction === "book" || initialAction === "booking"
@@ -296,12 +353,15 @@ export function ProfilePageClient({
     setPreviewNotice(null);
   }, [username, initialTab, initialServiceId, initialAction, initialPortfolio]);
 
-  // Ensure unpublished services close immediately if switching from Owner -> Visitor
+  // Ensure owner modals and unpublished services close immediately in Public View
   useEffect(() => {
-    if (perspective === "visitor" && selectedService && !selectedService.isPublished) {
-      setSelectedService(null);
+    if (effectivePerspective === "visitor") {
+      setEditModalOpen(false);
+      if (selectedService && !selectedService.isPublished) {
+        setSelectedService(null);
+      }
     }
-  }, [perspective, selectedService]);
+  }, [effectivePerspective, selectedService]);
 
   const handleToggleFollow = () => {
     setIsFollowing((prev) => {
@@ -368,7 +428,8 @@ export function ProfilePageClient({
     setSavedProjectIds((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
   };
 
-  const handleTogglePostLike = (postId: string) => {
+  const handleTogglePostLike = async (postId: string) => {
+    fetch(`/api/posts/${postId}/like`, { method: "POST" }).catch(() => {});
     setLikedPostIds((prev) => {
       const next = !prev[postId];
       setProfile((curr) => ({
@@ -382,11 +443,17 @@ export function ProfilePageClient({
     });
   };
 
-  const handleTogglePostSave = (postId: string) => {
+  const handleTogglePostSave = async (postId: string) => {
+    fetch(`/api/posts/${postId}/bookmark`, { method: "POST" }).catch(() => {});
     setSavedPostIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
   };
 
-  const handleAddPostComment = (postId: string, comment: ProfilePostComment) => {
+  const handleAddPostComment = async (postId: string, comment: ProfilePostComment) => {
+    fetch(`/api/posts/${postId}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: comment.content, isFeedback: false }),
+    }).catch(() => {});
     setProfile((curr) => ({
       ...curr,
       posts: curr.posts.map((post) =>
@@ -397,7 +464,19 @@ export function ProfilePageClient({
     }));
   };
 
-  const handleAddLocalPost = (newPost: ProfilePostItem) => {
+  const handleAddLocalPost = async (newPost: ProfilePostItem) => {
+    fetch("/api/posts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: newPost.title || "Studio Note",
+        description: newPost.content,
+        type: "CreativeDiscussion",
+        status: "Published",
+        visibility: "Public",
+        tags: newPost.tags,
+      }),
+    }).catch(() => {});
     setProfile((curr) => ({
       ...curr,
       posts: [newPost, ...curr.posts],
@@ -439,91 +518,31 @@ export function ProfilePageClient({
 
         {/* Main Profile Container */}
         <main className="relative z-10 mx-auto w-full max-w-[1320px] flex-1 px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8">
-          {/* Profile-Specific Perspective (Owner View / Visitor View) Control Toolbar */}
-          <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] px-4 sm:px-5 py-3 shadow-sm">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-                <Eye className="h-3.5 w-3.5 text-[#203B35]" />
-              </div>
-              <div>
-                <span className="text-[13px] font-medium text-[#203B35]">
-                  Profile Perspective
-                </span>
-                <span className="hidden md:inline text-[12px] text-[#5D635F] ml-2">
-                  — Viewing as{" "}
-                  <strong className="font-medium text-[#203B35]">
-                    {perspective === "owner"
-                      ? "Owner (Full Studio Controls)"
-                      : "Public Visitor"}
-                  </strong>
+          {/* Public View Preview Bar (Shown ONLY to the account owner while previewing Public View) */}
+          {isAccountOwner && effectivePerspective === "visitor" && (
+            <div
+              role="status"
+              className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#203B35]/20 bg-[#FAF8F3] px-4 sm:px-5 py-3 text-[13px] text-[#203B35] shadow-sm"
+            >
+              <div className="flex items-start sm:items-center gap-2.5">
+                <Eye className="h-4 w-4 shrink-0 text-[#203B35] mt-0.5 sm:mt-0" />
+                <span>
+                  Public View — Previewing how your profile appears to visitors who are not the account owner.
                 </span>
               </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Sample Profiles Quick Jump (for previewing multiple creators) */}
-              <div className="hidden lg:flex items-center gap-1.5 text-[11.5px] text-[#5D635F] border-r border-[#203B35]/10 pr-3 mr-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#92958F]">
-                  Switch:
-                </span>
-                {SAMPLE_PROFILE_LINKS.map((sample) => {
-                  const isCurrent =
-                    sample.username.toLowerCase() === profile.username.toLowerCase();
-                  return (
-                    <Link
-                      key={sample.username}
-                      href={`/profile/${sample.username}`}
-                      className={`rounded-full px-2 py-0.5 transition-colors ${
-                        isCurrent
-                          ? "bg-[#203B35] text-[#F6F3EB] font-medium"
-                          : "hover:bg-[#EFECE2] text-[#282B2A]/80 hover:text-[#203B35]"
-                      }`}
-                    >
-                      @{sample.username}
-                    </Link>
-                  );
-                })}
-              </div>
-
-              {/* Owner View / Visitor View Switcher Group */}
-              <div
-                className="inline-flex items-center rounded-full border border-[#203B35]/15 bg-[#F6F3EB] p-1 self-start sm:self-auto"
-                role="group"
-                aria-label="Profile perspective view switcher"
+              <button
+                type="button"
+                onClick={() => handlePerspectiveChange("owner")}
+                className="inline-flex items-center justify-center gap-1.5 self-end sm:self-auto shrink-0 rounded-full bg-[#203B35] px-4 py-1.5 text-[12px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
               >
-                <button
-                  type="button"
-                  onClick={() => setPerspective("owner")}
-                  aria-pressed={perspective === "owner"}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
-                    perspective === "owner"
-                      ? "bg-[#203B35] text-[#F6F3EB] shadow-sm"
-                      : "text-[#5D635F] hover:text-[#203B35]"
-                  }`}
-                >
-                  <PencilLine className="h-3 w-3" />
-                  <span>Owner View</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPerspective("visitor")}
-                  aria-pressed={perspective === "visitor"}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[12px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
-                    perspective === "visitor"
-                      ? "bg-[#203B35] text-[#F6F3EB] shadow-sm"
-                      : "text-[#5D635F] hover:text-[#203B35]"
-                  }`}
-                >
-                  <Eye className="h-3 w-3" />
-                  <span>Visitor View</span>
-                </button>
-              </div>
+                Exit Public View
+              </button>
             </div>
-          </div>
+          )}
 
           {/* Calm Local Preview Status Banner (when preview edits exist) */}
           <AnimatePresence>
-            {(previewNotice || hasLocalEdits) && (
+            {effectivePerspective === "owner" && (previewNotice || hasLocalEdits) && (
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -567,16 +586,18 @@ export function ProfilePageClient({
 
           {/* Profile Cover, Avatar, Headline, Actions & Summary */}
           <ProfileHeroSection
-            profile={profile}
-            perspective={perspective}
+            profile={displayedProfile}
+            perspective={effectivePerspective}
             projectsCount={dbProjects.length}
             publishedServicesCount={publishedServicesCount}
+            postsCount={visiblePostsCount}
+            ideasCount={visibleIdeasCount}
             isFollowing={isFollowing}
             copiedLink={copiedLink}
             onOpenEditModal={() => setEditModalOpen(true)}
             onToggleFollow={handleToggleFollow}
             onCopyShareLink={handleCopyShareLink}
-            onPerspectiveChange={setPerspective}
+            onPerspectiveChange={handlePerspectiveChange}
             onSelectShowcaseTab={handleSelectShowcaseTab}
             onOpenSocialModal={(tab) => setSocialModalTab(tab)}
           />
@@ -585,8 +606,8 @@ export function ProfilePageClient({
           <ProfileShowcaseTabs
             activeTab={activeTab}
             onTabChange={setActiveTab}
-            perspective={perspective}
-            profile={profile}
+            perspective={effectivePerspective}
+            profile={displayedProfile}
             projects={dbProjects}
             projectsLoading={false}
             projectsError={portfolioError}
@@ -606,6 +627,8 @@ export function ProfilePageClient({
             onAddLocalPost={handleAddLocalPost}
             onOpenEditModal={() => setEditModalOpen(true)}
             onOpenSocialModal={(tab) => setSocialModalTab(tab)}
+            currentUserId={initialPortfolio?.viewerId}
+            onRefreshIdeas={() => router.refresh()}
           />
         </main>
 
@@ -640,16 +663,16 @@ export function ProfilePageClient({
             bio: profile.bio,
             disciplines: profile.disciplines,
           }}
-          perspective={perspective}
+          perspective={effectivePerspective}
           onSelectRelatedProject={(nextProject) => setSelectedProject(nextProject)}
           onClose={() => setSelectedProject(null)}
         />
 
         <ServiceDetailModal
           service={selectedService}
-          providerName={profile.displayName}
-          providerUsername={profile.username}
-          perspective={perspective}
+          providerName={displayedProfile.displayName}
+          providerUsername={displayedProfile.username}
+          perspective={effectivePerspective}
           initialMode={serviceInitialMode}
           onClose={() => setSelectedService(null)}
         />

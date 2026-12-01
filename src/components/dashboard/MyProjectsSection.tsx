@@ -15,6 +15,7 @@ import {
   Plus,
   Sliders,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import type { ProfileProjectItem } from "@/data/mockProfiles";
 
@@ -25,6 +26,7 @@ interface MyProjectsSectionProps {
     projectId: string,
     newStatus: ProfileProjectItem["status"]
   ) => void;
+  onDeleteProject?: (projectId: string) => void;
   onSelectProject?: (project: ProfileProjectItem) => void;
 }
 
@@ -32,6 +34,7 @@ export function MyProjectsSection({
   projects,
   onCreateProject,
   onUpdateProjectStatus,
+  onDeleteProject,
   onSelectProject,
 }: MyProjectsSectionProps) {
   const [filter, setFilter] = useState<string>("All");
@@ -186,8 +189,8 @@ export function MyProjectsSection({
                     </span>
                     <div className="shrink-0 flex items-center gap-1.5">
                       {project.isPublished === false ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-400/50 bg-stone-900/80 backdrop-blur-sm px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 backdrop-blur-sm px-2.5 py-0.5 text-[11px] font-medium text-[#FAF8F3]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#C8BDE0]" />
                           Draft
                         </span>
                       ) : (
@@ -306,6 +309,23 @@ export function MyProjectsSection({
                             <Check className="h-3 w-3 text-[#203B35]" />
                           )}
                         </button>
+                        {onDeleteProject && (
+                          <div className="pt-1 mt-1 border-t border-[#203B35]/10">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Delete project "${project.title}"?`)) {
+                                  onDeleteProject(project.id);
+                                  setActiveMenuId(null);
+                                }
+                              }}
+                              className="w-full text-left rounded-lg px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-1.5"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Delete Project</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

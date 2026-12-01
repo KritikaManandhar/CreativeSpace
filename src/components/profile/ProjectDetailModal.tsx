@@ -14,9 +14,11 @@ import {
   FileText,
   Film,
   FolderKanban,
+  Globe,
   Layers,
   Maximize2,
   Music,
+  Play,
   Sparkles,
   Tag,
   Users,
@@ -27,6 +29,13 @@ import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { deriveInitials, type ProfilePerspective } from "@/data/mockProfiles";
 import { isSafePublicPreviewUrl } from "@/lib/activity";
+import {
+  extractYouTubeId,
+  getYouTubeThumbnail,
+  getYouTubeEmbedUrl,
+  isSoundCloudUrl,
+  getSoundCloudEmbedUrl,
+} from "@/lib/media-embeds";
 import {
   formatFileSize,
   getAssetMediaType,
@@ -269,6 +278,8 @@ export function ProjectDetailModal({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+  const [isPlayingHeaderVideo, setIsPlayingHeaderVideo] = useState(false);
+  const [activePlayingVideoId, setActivePlayingVideoId] = useState<string | null>(null);
 
   // Scroll-position-preserving body lock & Escape handling
   useEffect(() => {
@@ -330,6 +341,8 @@ export function ProjectDetailModal({
     setFailedImageIds({});
 
     modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    setIsPlayingHeaderVideo(false);
+    setActivePlayingVideoId(null);
 
     fetchProjectWithAssets(project.id)
       .then((data) => {
@@ -361,8 +374,17 @@ export function ProjectDetailModal({
 
   // Merge & filter strictly to published assets (Approved/Final versions or explicit cover/preview)
   const publishedAssets = useMemo<ResolvedGalleryAsset[]>(() => {
+    const meta = ((detail?.metadata || project?.metadata || {}) as Record<string, unknown>);
+    const rawYoutube =
+      (typeof project?.youtubeUrl === "string" && project.youtubeUrl) ||
+      (typeof meta.youtubeUrl === "string" && meta.youtubeUrl) ||
+      null;
+    const rawSoundCloud =
+      (typeof project?.soundCloudUrl === "string" && project.soundCloudUrl) ||
+      (typeof meta.soundCloudUrl === "string" && meta.soundCloudUrl) ||
+      null;
+
     if (!detail) {
-      const meta = ((project?.metadata || {}) as Record<string, unknown>);
       const rawGallery =
         (meta.galleryAssets as Array<{
           id?: string;
@@ -412,12 +434,55 @@ export function ProjectDetailModal({
           posterUrl: item.posterUrl || (mediaType === "image" ? item.mediaUrl : null),
         });
       }
+
+      if (
+        rawYoutube &&
+        !localResolved.some(
+          (a) =>
+            a.mediaUrl === rawYoutube ||
+            (extractYouTubeId(a.mediaUrl) && extractYouTubeId(a.mediaUrl) === extractYouTubeId(rawYoutube))
+        )
+      ) {
+        const yId = extractYouTubeId(rawYoutube);
+        localResolved.push({
+          id: `yt-${project?.id || Date.now()}`,
+          projectId: project?.id || "",
+          versionId: null,
+          fileName: `${project?.title || "Video"} (YouTube Video)`,
+          mimeType: "video/mp4",
+          fileSize: 0,
+          thumbnailPath: yId ? getYouTubeThumbnail(yId, "hq") : null,
+          downloadUrl: rawYoutube,
+          createdAt: "",
+          mediaType: "video",
+          mediaUrl: rawYoutube,
+          posterUrl: yId ? getYouTubeThumbnail(yId, "hq") : null,
+        });
+      }
+
+      if (rawSoundCloud && !localResolved.some((a) => a.mediaUrl === rawSoundCloud)) {
+        localResolved.push({
+          id: `sc-${project?.id || Date.now()}`,
+          projectId: project?.id || "",
+          versionId: null,
+          fileName: `${project?.title || "Audio"} (SoundCloud Track)`,
+          mimeType: "audio/mp3",
+          fileSize: 0,
+          thumbnailPath: null,
+          downloadUrl: rawSoundCloud,
+          createdAt: "",
+          mediaType: "audio",
+          mediaUrl: rawSoundCloud,
+          posterUrl: null,
+        });
+      }
+
       return localResolved;
     }
 
-    const meta = (detail.metadata || {}) as Record<string, unknown>;
+    const metaDetail = (detail.metadata || {}) as Record<string, unknown>;
     const previewAssetIds = new Set(
-      [meta.coverAssetId, meta.previewAssetId].filter(
+      [metaDetail.coverAssetId, metaDetail.previewAssetId].filter(
         (id): id is string => typeof id === "string" && id.trim().length > 0
       )
     );
@@ -475,8 +540,50 @@ export function ProjectDetailModal({
       });
     }
 
+    if (
+      rawYoutube &&
+      !resolved.some(
+        (a) =>
+          a.mediaUrl === rawYoutube ||
+          (extractYouTubeId(a.mediaUrl) && extractYouTubeId(a.mediaUrl) === extractYouTubeId(rawYoutube))
+      )
+    ) {
+      const yId = extractYouTubeId(rawYoutube);
+      resolved.push({
+        id: `yt-${detail.id}`,
+        projectId: detail.id,
+        versionId: null,
+        fileName: `${detail.title || "Video"} (YouTube Video)`,
+        mimeType: "video/mp4",
+        fileSize: 0,
+        thumbnailPath: yId ? getYouTubeThumbnail(yId, "hq") : null,
+        downloadUrl: rawYoutube,
+        createdAt: "",
+        mediaType: "video",
+        mediaUrl: rawYoutube,
+        posterUrl: yId ? getYouTubeThumbnail(yId, "hq") : null,
+      });
+    }
+
+    if (rawSoundCloud && !resolved.some((a) => a.mediaUrl === rawSoundCloud)) {
+      resolved.push({
+        id: `sc-${detail.id}`,
+        projectId: detail.id,
+        versionId: null,
+        fileName: `${detail.title || "Audio"} (SoundCloud Track)`,
+        mimeType: "audio/mp3",
+        fileSize: 0,
+        thumbnailPath: null,
+        downloadUrl: rawSoundCloud,
+        createdAt: "",
+        mediaType: "audio",
+        mediaUrl: rawSoundCloud,
+        posterUrl: null,
+      });
+    }
+
     return resolved;
-  }, [detail]);
+  }, [detail, project]);
 
   const images = useMemo(
     () =>
@@ -1076,16 +1183,62 @@ export function ProjectDetailModal({
                 {headerCover && headerCover.mediaUrl && (
                   <div className="relative overflow-hidden rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]/70">
                     {headerCover.mediaType === "video" ? (
-                      <div className="bg-[#162A26]">
-                        <video
-                          src={headerCover.mediaUrl}
-                          poster={headerCover.posterUrl || undefined}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-full max-h-[540px] object-contain mx-auto"
-                        />
-                      </div>
+                      (() => {
+                        const ytId = extractYouTubeId(headerCover.mediaUrl);
+                        if (ytId) {
+                          return isPlayingHeaderVideo ? (
+                            <div className="aspect-video w-full bg-[#162A26]">
+                              <iframe
+                                src={getYouTubeEmbedUrl(ytId, true)!}
+                                title={headerCover.fileName || displayTitle}
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                className="h-full w-full border-0"
+                              />
+                            </div>
+                          ) : (
+                            <div
+                              className="group relative flex aspect-video w-full items-center justify-center bg-[#162A26] cursor-pointer overflow-hidden"
+                              onClick={() => setIsPlayingHeaderVideo(true)}
+                            >
+                              <img
+                                src={
+                                  headerCover.posterUrl ||
+                                  getYouTubeThumbnail(ytId, "maxres") ||
+                                  getYouTubeThumbnail(ytId, "hq") ||
+                                  headerCover.mediaUrl
+                                }
+                                alt={headerCover.fileName || displayTitle}
+                                className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                              />
+                              <div className="absolute inset-0 bg-black/35 group-hover:bg-black/45 transition-colors flex flex-col items-center justify-center gap-3">
+                                <button
+                                  type="button"
+                                  aria-label="Play video directly inside CreativeSpace"
+                                  className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-red-600 text-white shadow-2xl group-hover:scale-110 transition-transform"
+                                >
+                                  <Play className="h-8 w-8 fill-white ml-1" />
+                                </button>
+                                <span className="rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-1 text-xs font-mono text-[#FAF8F3] border border-white/15">
+                                  Click to play inside CreativeSpace
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="bg-[#162A26]">
+                            <video
+                              src={headerCover.mediaUrl}
+                              poster={headerCover.posterUrl || undefined}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="w-full max-h-[540px] object-contain mx-auto"
+                            />
+                          </div>
+                        );
+                      })()
                     ) : (
                       <div className="group relative flex items-center justify-center bg-[#EFECE2]/75">
                         <img
@@ -1215,35 +1368,104 @@ export function ProjectDetailModal({
                               : "grid-cols-1 md:grid-cols-2"
                           }`}
                         >
-                          {galleryVideos.map((vid) => (
-                            <div
-                              key={vid.id}
-                              className="overflow-hidden rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB]"
-                            >
-                              {vid.mediaUrl ? (
-                                <video
-                                  src={vid.mediaUrl}
-                                  poster={vid.posterUrl || undefined}
-                                  controls
-                                  playsInline
-                                  preload="metadata"
-                                  className="w-full aspect-video bg-[#162A26]"
-                                />
-                              ) : (
-                                <div className="flex aspect-video items-center justify-center bg-[#EFECE2] p-6 text-center text-[13px] text-[#5D635F]">
-                                  Video stream unavailable for preview
+                          {galleryVideos.map((vid) => {
+                            const ytId = extractYouTubeId(vid.mediaUrl);
+                            const isPlayingThis = activePlayingVideoId === vid.id;
+
+                            if (ytId) {
+                              return (
+                                <div
+                                  key={vid.id}
+                                  className="overflow-hidden rounded-2xl border border-[#203B35]/15 bg-[#162A26] shadow-sm"
+                                >
+                                  {isPlayingThis ? (
+                                    <div className="aspect-video w-full bg-[#162A26]">
+                                      <iframe
+                                        src={getYouTubeEmbedUrl(ytId, true)!}
+                                        title={vid.fileName}
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                        allowFullScreen
+                                        className="h-full w-full border-0"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className="group relative aspect-video w-full cursor-pointer bg-[#162A26] overflow-hidden"
+                                      onClick={() => setActivePlayingVideoId(vid.id)}
+                                    >
+                                      <img
+                                        src={
+                                          vid.posterUrl ||
+                                          getYouTubeThumbnail(ytId, "hq") ||
+                                          vid.mediaUrl ||
+                                          "/images/landing/artwork-animation.jpg"
+                                        }
+                                        alt={vid.fileName}
+                                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                      />
+                                      <div className="absolute inset-0 bg-black/35 group-hover:bg-black/45 transition-colors flex items-center justify-center">
+                                        <button
+                                          type="button"
+                                          aria-label={`Play ${vid.fileName} in CreativeSpace`}
+                                          className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-xl group-hover:scale-110 transition-transform"
+                                        >
+                                          <Play className="h-6 w-6 fill-white ml-0.5" />
+                                        </button>
+                                      </div>
+                                      <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 flex items-center justify-between text-white">
+                                        <span className="truncate text-xs font-medium max-w-[80%]">
+                                          {vid.fileName}
+                                        </span>
+                                        <span className="font-mono text-[10px] bg-red-600 px-2 py-0.5 rounded-full font-bold">
+                                          YouTube
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-[#203B35]/10 bg-[#FAF8F3]">
+                                    <span className="truncate text-[13px] font-medium text-[#203B35]">
+                                      {vid.fileName}
+                                    </span>
+                                    <span className="font-mono text-[10.5px] text-[#5D635F]">
+                                      Plays inside CreativeSpace
+                                    </span>
+                                  </div>
                                 </div>
-                              )}
-                              <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-[#203B35]/10 bg-[#FAF8F3]">
-                                <span className="truncate text-[13px] font-medium text-[#203B35]">
-                                  {vid.fileName}
-                                </span>
-                                <span className="shrink-0 font-mono text-[10.5px] text-[#5D635F]">
-                                  {formatFileSize(vid.fileSize)}
-                                </span>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={vid.id}
+                                className="overflow-hidden rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB]"
+                              >
+                                {vid.mediaUrl ? (
+                                  <video
+                                    src={vid.mediaUrl}
+                                    poster={vid.posterUrl || undefined}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full aspect-video bg-[#162A26]"
+                                  />
+                                ) : (
+                                  <div className="flex aspect-video items-center justify-center bg-[#EFECE2] p-6 text-center text-[13px] text-[#5D635F]">
+                                    Video stream unavailable for preview
+                                  </div>
+                                )}
+                                <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-[#203B35]/10 bg-[#FAF8F3]">
+                                  <span className="truncate text-[13px] font-medium text-[#203B35]">
+                                    {vid.fileName}
+                                  </span>
+                                  {vid.fileSize > 0 && (
+                                    <span className="shrink-0 font-mono text-[10.5px] text-[#5D635F]">
+                                      {formatFileSize(vid.fileSize)}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -1256,42 +1478,60 @@ export function ProjectDetailModal({
                           <span>Audio Tracks</span>
                         </p>
                         <div className="space-y-3">
-                          {audios.map((audio) => (
-                            <div
-                              key={audio.id}
-                              className="rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB] p-4 sm:p-5 space-y-3"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#203B35] text-[#F6F3EB]">
-                                    <Music className="h-4 w-4 text-[#C8BDE0]" />
+                          {audios.map((audio) => {
+                            const isSoundCloud = isSoundCloudUrl(audio.mediaUrl);
+                            return (
+                              <div
+                                key={audio.id}
+                                className="rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB] p-4 sm:p-5 space-y-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#203B35] text-[#F6F3EB]">
+                                      <Music className="h-4 w-4 text-[#C8BDE0]" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="truncate text-[14px] font-medium text-[#203B35]">
+                                        {audio.fileName}
+                                      </p>
+                                      <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#5D635F]">
+                                        {isSoundCloud ? "SoundCloud Audio Stream" : audio.mimeType || "Audio Track"}
+                                      </p>
+                                    </div>
                                   </div>
-                                  <div className="min-w-0">
-                                    <p className="truncate text-[14px] font-medium text-[#203B35]">
-                                      {audio.fileName}
-                                    </p>
-                                    <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#5D635F]">
-                                      {audio.mimeType} ·{" "}
-                                      {formatFileSize(audio.fileSize)}
-                                    </p>
-                                  </div>
+                                  {isSoundCloud && (
+                                    <span className="font-mono text-[10.5px] font-semibold text-[#8E5A1C] bg-[#E5A93C]/20 px-2.5 py-1 rounded-full border border-[#E5A93C]/40">
+                                      SoundCloud
+                                    </span>
+                                  )}
                                 </div>
-                              </div>
 
-                              {audio.mediaUrl ? (
-                                <audio
-                                  src={audio.mediaUrl}
-                                  controls
-                                  preload="metadata"
-                                  className="w-full"
-                                />
-                              ) : (
-                                <p className="text-[12.5px] text-[#5D635F]">
-                                  Audio file stream currently unavailable.
-                                </p>
-                              )}
-                            </div>
-                          ))}
+                                {isSoundCloud ? (
+                                  <iframe
+                                    width="100%"
+                                    height="166"
+                                    scrolling="no"
+                                    frameBorder="no"
+                                    allow="autoplay"
+                                    src={getSoundCloudEmbedUrl(audio.mediaUrl, false)!}
+                                    className="w-full rounded-xl border border-[#203B35]/10 shadow-sm"
+                                    title={audio.fileName}
+                                  />
+                                ) : audio.mediaUrl ? (
+                                  <audio
+                                    src={audio.mediaUrl}
+                                    controls
+                                    preload="metadata"
+                                    className="w-full"
+                                  />
+                                ) : (
+                                  <p className="text-[12.5px] text-[#5D635F]">
+                                    Audio file stream currently unavailable.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

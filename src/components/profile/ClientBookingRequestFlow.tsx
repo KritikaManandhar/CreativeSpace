@@ -359,27 +359,81 @@ export function ClientBookingRequestFlow({
 
     setIsSubmitting(true);
     // Simulate brief high-fidelity submission state
-    await new Promise((res) => setTimeout(res, 600));
+    const isDbService =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        service.id
+      );
+
+    let persistedFromServer: UnifiedBookingItem | null = null;
+    if (isDbService) {
+      try {
+        const res = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            serviceId: service.id,
+            preferredDate: formData.preferredDate,
+            timeSlotLabel: `${selectedSlot.title}: ${selectedSlot.timeRange}`,
+            clientTimezone: formData.timezone || "UTC",
+            clientName: formData.clientName.trim() || "Client",
+            clientEmail: formData.clientEmail.trim(),
+            clientOrganization: formData.clientOrganization.trim() || undefined,
+            projectTitle: formData.projectTitle.trim(),
+            projectBrief: formData.projectBrief.trim(),
+            clientNotes: formData.additionalNotes.trim() || formData.projectBrief.trim(),
+            requestedDeliverables: formData.selectedDeliverables,
+            customDeliverableNotes:
+              formData.customDeliverableNotes.trim() || undefined,
+            referenceUrl: formData.referenceUrl.trim() || undefined,
+            targetDeadline: formData.targetDeadline || undefined,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setErrors({
+            acceptedTerms:
+              json?.error?.message ||
+              "Could not submit booking request. Please verify your login and slot.",
+          });
+          setIsSubmitting(false);
+          return;
+        }
+        if (json?.data?.booking) {
+          persistedFromServer = {
+            ...json.data.booking,
+            direction: "outgoing",
+          } as UnifiedBookingItem;
+        }
+      } catch {
+        setErrors({
+          acceptedTerms: "Network error submitting booking request.",
+        });
+        setIsSubmitting(false);
+        return;
+      }
+    } else {
+      await new Promise((res) => setTimeout(res, 400));
+    }
 
     const generatedCode = `BK-${new Date().getFullYear()}-${Math.floor(
       1000 + Math.random() * 9000
     )}`;
-    setConfirmationRef(generatedCode);
+    setConfirmationRef(persistedFromServer?.id || generatedCode);
 
     // Persist new booking to unified booking store so it appears in My Requests
     try {
       const currentBookings = getStoredBookings();
-      const newBooking: UnifiedBookingItem = {
+      const fallbackBooking: UnifiedBookingItem = {
         id: generatedCode,
         direction: "outgoing",
         creatorName: providerName,
         creatorHandle: providerUsername,
         creatorAvatarTone: "#3B4A44",
-        clientName: formData.clientName.trim() || "Anya Sharma",
-        clientHandle: formData.clientHandle.trim() || "anya_art",
+        clientName: formData.clientName.trim() || "Client",
+        clientHandle: formData.clientHandle.trim() || "client",
         clientRole: formData.clientOrganization.trim() || "Client",
         clientInitials:
-          formData.clientName.trim().slice(0, 2).toUpperCase() || "AS",
+          formData.clientName.trim().slice(0, 2).toUpperCase() || "CL",
         clientAvatarTone: "#203B35",
         clientAvatarAccent: "#C8BDE0",
         clientEmail: formData.clientEmail.trim(),
@@ -407,7 +461,8 @@ export function ClientBookingRequestFlow({
         negotiationHistory: [],
         messages: [],
       };
-      saveStoredBookings([newBooking, ...currentBookings]);
+      const finalBooking = persistedFromServer || fallbackBooking;
+      saveStoredBookings([finalBooking, ...currentBookings.filter((b) => b.id !== finalBooking.id)]);
     } catch {
       // safe fallback
     }

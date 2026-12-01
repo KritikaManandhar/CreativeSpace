@@ -5,13 +5,18 @@ import {
   ArrowUpRight,
   Bookmark,
   GitBranch,
+  Globe,
   Heart,
   Layers,
   MessageCircle,
+  Music,
+  Play,
   Sparkles,
 } from "lucide-react";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
+import { resolveProjectPreviewMedia } from "@/lib/media-embeds";
+import type { ProjectGalleryAsset } from "@/data/mockProfiles";
 
 export interface ProfileProjectCollaborator {
   name: string;
@@ -64,6 +69,13 @@ export interface ProfileDisplayProject {
   collaborators: ProfileProjectCollaborator[];
   versions: ProfileProjectVersionSummary[];
   creator?: ProfileProjectCreatorSummary;
+  galleryAssets?: ProjectGalleryAsset[];
+  externalUrl?: string;
+  externalUrlLabel?: string;
+  youtubeUrl?: string;
+  soundCloudUrl?: string;
+  deployedUrl?: string;
+  isPublished?: boolean;
 }
 
 export function resolveSafeCardMediaUrl(rawUrl: string | null | undefined): string | null {
@@ -114,7 +126,9 @@ export function ProfileProjectCard({
   onToggleSave,
   readOnly = false,
 }: ProfileProjectCardProps) {
-  const safeCoverUrl = resolveSafeCardMediaUrl(project.coverUrl);
+  const mediaInfo = resolveProjectPreviewMedia(project);
+  const resolvedCover = mediaInfo.coverUrl || project.coverUrl;
+  const safeCoverUrl = resolveSafeCardMediaUrl(resolvedCover);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
@@ -142,6 +156,16 @@ export function ProfileProjectCard({
             onError={() => setImageFailed(true)}
             className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05]"
           />
+        ) : mediaInfo.isAudioPlaceholder || (mediaInfo.hasSoundCloud && !mediaInfo.coverUrl) ? (
+          <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#203B35] via-[#1B322D] to-[#12221F] text-[#FAF8F3]">
+            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[#9DB5A5]">
+              <Music className="h-6 w-6" />
+            </div>
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#9DB5A5]">
+              Audio Project
+            </p>
+            <span className="mt-1 text-[11px] text-white/70 font-mono">SoundCloud Track</span>
+          </div>
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#FAF8F3] via-[#EFECE2] to-[#FAF8F3]">
             <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full border border-[#203B35]/15 bg-[#F6F3EB] text-[#203B35]/70">
@@ -166,12 +190,33 @@ export function ProfileProjectCard({
           </span>
         )}
 
-        {project.featured && (
-          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#FAF8F3]/95 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium text-[#203B35] border border-[#203B35]/10">
-            <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
-            Featured
-          </span>
-        )}
+        {/* Media Badges (Bottom Left) */}
+        <div className="absolute bottom-2.5 left-2.5 flex flex-wrap items-center gap-1.5 z-10 pointer-events-none">
+          {mediaInfo.isYouTubeThumbnail && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-600/90 text-white backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium shadow-sm border border-white/15">
+              <Play className="h-2.5 w-2.5 fill-white" />
+              <span>Video</span>
+            </span>
+          )}
+          {mediaInfo.hasSoundCloud && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#E5A93C]/95 text-[#203B35] backdrop-blur-sm px-2 py-0.5 text-[10px] font-semibold shadow-sm border border-black/10">
+              <Music className="h-2.5 w-2.5" />
+              <span>Audio</span>
+            </span>
+          )}
+          {mediaInfo.hasLiveWebsite && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#203B35]/90 text-[#FAF8F3] backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium shadow-sm border border-white/15">
+              <Globe className="h-2.5 w-2.5 text-[#9DB5A5]" />
+              <span>Live Website</span>
+            </span>
+          )}
+          {project.featured && !mediaInfo.isYouTubeThumbnail && !mediaInfo.hasLiveWebsite && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F3]/95 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium text-[#203B35] border border-[#203B35]/10">
+              <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
+              Featured
+            </span>
+          )}
+        </div>
 
         <span
           className="absolute bottom-2.5 right-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#203B35]/85 text-[#F6F3EB] opacity-0 translate-y-1 transition-all duration-300 group-hover:opacity-100 group-hover:translate-y-0"

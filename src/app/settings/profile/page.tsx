@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ProfileSettingsPage() {
   const access = await evaluateProtectedPageAccess("/settings/profile");
-  if (!access.allowed && process.env.NODE_ENV === "production") {
+  if (!access.allowed) {
     redirect(access.redirectTo);
   }
 

@@ -39,9 +39,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
+      className={`${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="font-sans bg-[#0C0B0A] text-[#F5F0E8] antialiased min-h-screen flex flex-col selection:bg-[#E85D3F] selection:text-white">
+      <body className="font-sans bg-[#F6F3EB] text-[#282B2A] antialiased min-h-screen flex flex-col selection:bg-[#203B35] selection:text-[#F6F3EB]">
         <AuthProvider>
           <main className="flex-1 flex flex-col">{children}</main>
         </AuthProvider>

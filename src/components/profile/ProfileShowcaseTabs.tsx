@@ -17,13 +17,15 @@ import {
   User,
 } from "lucide-react";
 import { CelestialSpark, CreatorAvatar } from "@/components/landing/CreativeSpaceBrand";
-import type {
-  PostKind,
-  ProfilePerspective,
-  ProfilePostComment,
-  ProfilePostItem,
-  ProfileServiceItem,
-  UserProfileRecord,
+import {
+  isIdeaVisibleForPerspective,
+  isPostVisibleForPerspective,
+  type PostKind,
+  type ProfilePerspective,
+  type ProfilePostComment,
+  type ProfilePostItem,
+  type ProfileServiceItem,
+  type UserProfileRecord,
 } from "@/data/mockProfiles";
 import {
   ProfileProjectCard,
@@ -59,6 +61,8 @@ interface ProfileShowcaseTabsProps {
   onAddLocalPost: (post: ProfilePostItem) => void;
   onOpenEditModal: () => void;
   onOpenSocialModal: (tab: "followers" | "following") => void;
+  currentUserId?: string | null;
+  onRefreshIdeas?: () => void;
 }
 
 const POST_KINDS: Array<"All" | PostKind> = [
@@ -106,6 +110,8 @@ export function ProfileShowcaseTabs({
   onAddLocalPost,
   onOpenEditModal,
   onOpenSocialModal,
+  currentUserId,
+  onRefreshIdeas,
 }: ProfileShowcaseTabsProps) {
   const {
     displayName: ownerDisplayName,
@@ -165,10 +171,18 @@ export function ProfileShowcaseTabs({
     return base;
   }, [projects, effectiveDisciplineFilter, projectSort, likedProjectIds]);
 
+  const visiblePosts = useMemo(() => {
+    return posts.filter((post) => isPostVisibleForPerspective(post, perspective));
+  }, [posts, perspective]);
+
+  const visibleIdeasCount = useMemo(() => {
+    return ideas.filter((idea) => isIdeaVisibleForPerspective(idea, perspective)).length;
+  }, [ideas, perspective]);
+
   const filteredPosts = useMemo(() => {
-    if (postKindFilter === "All") return posts;
-    return posts.filter((post) => post.kind === postKindFilter);
-  }, [posts, postKindFilter]);
+    if (postKindFilter === "All") return visiblePosts;
+    return visiblePosts.filter((post) => post.kind === postKindFilter);
+  }, [visiblePosts, postKindFilter]);
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
@@ -312,7 +326,7 @@ export function ProfileShowcaseTabs({
                     : "bg-[#EFECE2] text-[#203B35]"
                 }`}
               >
-                {posts.length}
+                {visiblePosts.length}
               </span>
             </button>
 
@@ -338,7 +352,7 @@ export function ProfileShowcaseTabs({
                     : "bg-[#EFECE2] text-[#203B35]"
                 }`}
               >
-                {ideas.length}
+                {visibleIdeasCount}
               </span>
             </button>
 
@@ -918,6 +932,8 @@ export function ProfileShowcaseTabs({
           ideas={ideas}
           perspective={perspective}
           ownerDisplayName={ownerDisplayName}
+          currentUserId={currentUserId}
+          onRefreshIdeas={onRefreshIdeas}
         />
       )}
 
@@ -930,6 +946,8 @@ export function ProfileShowcaseTabs({
           perspective={perspective}
           projectsCount={projects.length}
           publishedServicesCount={publishedServicesCount}
+          postsCount={visiblePosts.length}
+          ideasCount={visibleIdeasCount}
           onOpenEditModal={onOpenEditModal}
           onSelectTab={onTabChange}
           onOpenSocialModal={onOpenSocialModal}

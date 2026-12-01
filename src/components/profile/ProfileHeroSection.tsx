@@ -23,6 +23,8 @@ interface ProfileHeroSectionProps {
   perspective: ProfilePerspective;
   projectsCount?: number;
   publishedServicesCount: number;
+  postsCount?: number;
+  ideasCount?: number;
   isFollowing: boolean;
   copiedLink: boolean;
   onOpenEditModal: () => void;
@@ -38,6 +40,8 @@ export function ProfileHeroSection({
   perspective,
   projectsCount,
   publishedServicesCount,
+  postsCount,
+  ideasCount,
   isFollowing,
   copiedLink,
   onOpenEditModal,
@@ -286,7 +290,7 @@ export function ProfileHeroSection({
                 className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
               >
                 <span className="font-serif text-[1.25rem] leading-none text-[#203B35] tabular-nums mr-1.5">
-                  {profile.posts.length}
+                  {postsCount ?? profile.posts.length}
                 </span>
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
                   Posts
@@ -299,7 +303,7 @@ export function ProfileHeroSection({
                 className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
               >
                 <span className="font-serif text-[1.25rem] leading-none text-[#203B35] tabular-nums mr-1.5">
-                  {profile.ideas.length}
+                  {ideasCount ?? profile.ideas.length}
                 </span>
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
                   Ideas
