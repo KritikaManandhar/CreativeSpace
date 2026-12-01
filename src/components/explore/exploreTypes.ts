@@ -3,7 +3,8 @@ export type ExploreContentType =
   | "creators"
   | "projects"
   | "posts"
-  | "services";
+  | "services"
+  | "ideas";
 
 export type ExploreDiscipline =
   | "All"
@@ -37,6 +38,7 @@ export const EXPLORE_CONTENT_TABS: Array<{
   { id: "projects", label: "Projects & Artwork" },
   { id: "posts", label: "Studio Posts" },
   { id: "services", label: "Services" },
+  { id: "ideas", label: "Ideas & Collabs" },
 ];
 
 export interface ExploreProjectItem {
@@ -71,6 +73,7 @@ export interface ExploreCreatorItem {
   projectsCount?: number;
   followersCount?: number;
   servicesCount?: number;
+  ideasCount?: number;
   isAvailableForWork?: boolean;
   location?: string | null;
 }
@@ -106,4 +109,42 @@ export interface ExploreServiceItem {
   creatorUsername: string;
   creatorDisplayName: string;
   creatorAvatarUrl?: string | null;
+}
+
+export interface ExploreIdeaRoleItem {
+  id: string;
+  title: string;
+  skills?: string[];
+  quantityNeeded: number;
+  acceptedCount?: number;
+  compensationType: string;
+  compensationAmount?: number | null;
+  compensationCurrency?: string;
+  compensationRateType?: string;
+}
+
+export interface ExploreIdeaItem {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  status: "Draft" | "Recruiting" | "InProgress" | "Completed" | "Archived" | string;
+  coverUrl?: string | null;
+  coverAlt?: string;
+  objectives?: string | null;
+  compensationSummary?: string | null;
+  roles?: ExploreIdeaRoleItem[];
+  rolesCount?: number;
+  openRolesCount?: number;
+  tags?: string[];
+  creator: {
+    id?: string;
+    username: string;
+    displayName: string;
+    avatarUrl?: string | null;
+    bio?: string | null;
+    disciplines?: string[];
+  };
+  createdAt?: string;
+  updatedAt?: string;
 }

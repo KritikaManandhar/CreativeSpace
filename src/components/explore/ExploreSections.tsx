@@ -7,6 +7,7 @@ import {
   Briefcase,
   Feather,
   Layers,
+  Lightbulb,
   RotateCcw,
   Sparkles,
   Users,
@@ -15,8 +16,10 @@ import { ExploreProjectCard } from "./ExploreProjectCard";
 import { ExploreCreatorCard } from "./ExploreCreatorCard";
 import { ExplorePostCard } from "./ExplorePostCard";
 import { ExploreServiceCard } from "./ExploreServiceCard";
+import { ExploreIdeaCard } from "./ExploreIdeaCard";
 import type {
   ExploreCreatorItem,
+  ExploreIdeaItem,
   ExplorePostItem,
   ExploreProjectItem,
   ExploreServiceItem,
@@ -329,7 +332,7 @@ export function ServicesDiscoverySection({
     <section
       id="explore-services"
       aria-labelledby="heading-services"
-      className="py-10 scroll-mt-20"
+      className="py-10 border-b border-[#203B35]/10 scroll-mt-20"
     >
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
@@ -397,6 +400,101 @@ export function ServicesDiscoverySection({
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
               >
                 <span>Offer a Service</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ========================================================================= */
+/* 05. IDEAS DISCOVERY SECTION                                               */
+/* ========================================================================= */
+
+interface IdeasDiscoverySectionProps extends SectionBaseProps {
+  ideas: ExploreIdeaItem[];
+}
+
+export function IdeasDiscoverySection({
+  ideas,
+  hasFiltersApplied,
+  onResetFilters,
+}: IdeasDiscoverySectionProps) {
+  return (
+    <section
+      id="explore-ideas"
+      aria-labelledby="heading-ideas"
+      className="py-10 scroll-mt-20"
+    >
+      {/* Section Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+        <div>
+          <div className="inline-flex items-center gap-2 mb-2">
+            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">05</span>
+            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
+              Open Collaborations &amp; Concepts
+            </span>
+          </div>
+          <h2
+            id="heading-ideas"
+            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
+          >
+            Collaborative <span className="italic font-normal">Ideas</span> &amp; Inquiries
+          </h2>
+          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
+            Explore nascent concepts, join creative inquiries, and find creators recruiting complementary disciplines.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
+            {ideas.length} {ideas.length === 1 ? "idea" : "ideas"}
+          </span>
+        </div>
+      </div>
+
+      {/* Ideas Grid or Clean Structural Empty State */}
+      {ideas.length > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+          {ideas.map((idea) => (
+            <ExploreIdeaCard key={idea.id} idea={idea} />
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
+            <Lightbulb className="h-5 w-5 text-[#9DB5A5]" />
+          </div>
+          <h3 className="font-serif text-2xl text-[#203B35]">
+            {hasFiltersApplied
+              ? "No collaborative ideas match your current filters"
+              : "No collaborative concepts posted yet"}
+          </h3>
+          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
+            {hasFiltersApplied
+              ? "Try adjusting your search query or discipline filter to uncover open creative opportunities."
+              : "When creators publish collaborative project ideas and open roles, they will appear here."}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            {hasFiltersApplied ? (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Filters</span>
+              </button>
+            ) : (
+              <Link
+                href="/ideas"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
+              >
+                <span>Browse Ideas Directory</span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
               </Link>
             )}

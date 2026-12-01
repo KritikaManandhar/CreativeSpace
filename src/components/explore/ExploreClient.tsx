@@ -8,6 +8,7 @@ import { ExploreHeader } from "./ExploreHeader";
 import { ExploreFilters } from "./ExploreFilters";
 import {
   CreatorsDiscoverySection,
+  IdeasDiscoverySection,
   PostsDiscoverySection,
   ProjectsDiscoverySection,
   ServicesDiscoverySection,
@@ -16,6 +17,7 @@ import type {
   ExploreContentType,
   ExploreCreatorItem,
   ExploreDiscipline,
+  ExploreIdeaItem,
   ExplorePostItem,
   ExploreProjectItem,
   ExploreServiceItem,
@@ -26,6 +28,7 @@ export interface ExploreClientProps {
   initialCreators?: ExploreCreatorItem[];
   initialPosts?: ExplorePostItem[];
   initialServices?: ExploreServiceItem[];
+  initialIdeas?: ExploreIdeaItem[];
   initialSearchQuery?: string;
 }
 
@@ -34,6 +37,7 @@ export function ExploreClient({
   initialCreators = [],
   initialPosts = [],
   initialServices = [],
+  initialIdeas = [],
   initialSearchQuery = "",
 }: ExploreClientProps) {
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
@@ -184,6 +188,54 @@ export function ExploreClient({
     });
   }, [initialServices, activeDiscipline, normalizedQuery]);
 
+  // In-memory filtration for connected ideas
+  const filteredIdeas = useMemo(() => {
+    return initialIdeas.filter((idea) => {
+      // Discipline filter
+      if (activeDiscipline !== "All") {
+        const discLower = activeDiscipline.toLowerCase();
+        const matchesCategory =
+          idea.category.toLowerCase().includes(discLower) ||
+          discLower.includes(idea.category.toLowerCase());
+        const matchesTags =
+          idea.tags?.some((t) => t.toLowerCase().includes(discLower)) ?? false;
+        const matchesRoles =
+          idea.roles?.some((r) =>
+            r.skills?.some((s) => s.toLowerCase().includes(discLower))
+          ) ?? false;
+
+        if (!matchesCategory && !matchesTags && !matchesRoles) return false;
+      }
+      // Query filter
+      if (normalizedQuery) {
+        const matchesTitle = idea.title.toLowerCase().includes(normalizedQuery);
+        const matchesDesc = idea.description.toLowerCase().includes(normalizedQuery);
+        const matchesCategory = idea.category.toLowerCase().includes(normalizedQuery);
+        const matchesCreator =
+          idea.creator.displayName.toLowerCase().includes(normalizedQuery) ||
+          idea.creator.username.toLowerCase().includes(normalizedQuery);
+        const matchesTags =
+          idea.tags?.some((t) => t.toLowerCase().includes(normalizedQuery)) ?? false;
+        const matchesRoles =
+          idea.roles?.some(
+            (r) =>
+              r.title.toLowerCase().includes(normalizedQuery) ||
+              r.skills?.some((s) => s.toLowerCase().includes(normalizedQuery))
+          ) ?? false;
+
+        return (
+          matchesTitle ||
+          matchesDesc ||
+          matchesCategory ||
+          matchesCreator ||
+          matchesTags ||
+          matchesRoles
+        );
+      }
+      return true;
+    });
+  }, [initialIdeas, activeDiscipline, normalizedQuery]);
+
   const hasFiltersApplied =
     Boolean(normalizedQuery) ||
     activeDiscipline !== "All" ||
@@ -200,6 +252,7 @@ export function ExploreClient({
     projects: filteredProjects.length,
     posts: filteredPosts.length,
     services: filteredServices.length,
+    ideas: filteredIdeas.length,
   };
 
   return (
@@ -213,7 +266,7 @@ export function ExploreClient({
           onSearchSubmit={setSearchQuery}
         />
 
-        {/* Welcoming Editorial Discovery Header (Without oversized search hero) */}
+        {/* Welcoming Editorial Discovery Header */}
         <ExploreHeader
           searchQuery={searchQuery}
           onClearSearch={() => setSearchQuery("")}
@@ -265,6 +318,15 @@ export function ExploreClient({
           {(activeTab === "all" || activeTab === "services") && (
             <ServicesDiscoverySection
               services={filteredServices}
+              hasFiltersApplied={hasFiltersApplied}
+              onResetFilters={handleResetFilters}
+            />
+          )}
+
+          {/* Section 05: Collaborative Ideas */}
+          {(activeTab === "all" || activeTab === "ideas") && (
+            <IdeasDiscoverySection
+              ideas={filteredIdeas}
               hasFiltersApplied={hasFiltersApplied}
               onResetFilters={handleResetFilters}
             />

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Briefcase, Feather, Layers, Users, X } from "lucide-react";
+import { Briefcase, Feather, Layers, Lightbulb, Users, X } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import type { ExploreContentType } from "./exploreTypes";
 
@@ -22,6 +22,7 @@ const SECTION_SHORTCUTS: Array<{
   { id: "projects", number: "02", label: "Projects", icon: Layers },
   { id: "posts", number: "03", label: "Studio Posts", icon: Feather },
   { id: "services", number: "04", label: "Services", icon: Briefcase },
+  { id: "ideas", number: "05", label: "Ideas", icon: Lightbulb },
 ];
 
 export function ExploreHeader({
@@ -58,13 +59,13 @@ export function ExploreHeader({
 
           {/* Editorial Headline */}
           <h1 className="font-serif text-[2.6rem] sm:text-[3.4rem] lg:text-[4rem] font-normal leading-[1.04] tracking-[-0.025em] text-[#203B35]">
-            Explore <span className="italic font-normal">creators</span>, exhibited works &amp; studio services.
+            Explore <span className="italic font-normal">creators</span>, exhibited works, services &amp; ideas.
           </h1>
 
           {/* Description */}
           <p className="mt-3.5 text-[15px] sm:text-[16px] leading-[1.7] text-[#282B2A]/80 max-w-2xl">
             A calm editorial space to discover independent makers, explore works in progress,
-            read studio process notes, and commission bespoke creative services.
+            read studio process notes, commission bespoke creative services, and find collaborative ideas.
           </p>
 
           {/* Quick Discovery Navigation Pills */}

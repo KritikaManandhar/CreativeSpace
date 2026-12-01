@@ -3,6 +3,7 @@ export * from "./ExploreProjectCard";
 export * from "./ExploreCreatorCard";
 export * from "./ExplorePostCard";
 export * from "./ExploreServiceCard";
+export * from "./ExploreIdeaCard";
 export * from "./ExploreHeader";
 export * from "./ExploreFilters";
 export * from "./ExploreSections";
