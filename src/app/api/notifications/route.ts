@@ -28,6 +28,14 @@ function getNotificationCategory(type: NotificationType | string): "interactions
     case NotificationType.CollaboratorRemoved:
     case NotificationType.Approval:
     case NotificationType.Rejection:
+    case NotificationType.IdeaApplicationReceived:
+    case NotificationType.IdeaApplicationAccepted:
+    case NotificationType.IdeaApplicationRejected:
+    case NotificationType.IdeaInvitationReceived:
+    case NotificationType.IdeaInvitationAccepted:
+    case NotificationType.IdeaInvitationDeclined:
+    case NotificationType.IdeaStatusChanged:
+    case NotificationType.IdeaNewMessage:
       return "collaborations";
     case NotificationType.BookingRequested:
     case NotificationType.BookingConfirmed:
@@ -134,6 +142,14 @@ export async function GET(req: NextRequest) {
                   title: true,
                 },
               },
+            },
+          },
+          relatedIdea: {
+            select: {
+              id: true,
+              title: true,
+              coverImage: true,
+              status: true,
             },
           },
         },
