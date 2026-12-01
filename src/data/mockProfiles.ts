@@ -148,6 +148,7 @@ export interface UserProfileRecord {
     projects: number;
     services: number;
     posts: number;
+    ideas: number;
     followers: number;
     following: number;
     totalLikes: number;
@@ -1257,6 +1258,7 @@ export const MOCK_PROFILES: Record<string, UserProfileRecord> = {
       following: 164,
       totalLikes: 1729,
       collaborations: 7,
+      ideas: 0,
     },
     defaultPerspective: "owner",
     projects: ANYA_PROJECTS,
@@ -1297,6 +1299,7 @@ export const MOCK_PROFILES: Record<string, UserProfileRecord> = {
       following: 118,
       totalLikes: 517,
       collaborations: 4,
+      ideas: 0,
     },
     defaultPerspective: "visitor",
     projects: KENJI_PROJECTS,
@@ -1337,6 +1340,7 @@ export const MOCK_PROFILES: Record<string, UserProfileRecord> = {
       following: 95,
       totalLikes: 573,
       collaborations: 9,
+      ideas: 0,
     },
     defaultPerspective: "visitor",
     projects: ELENA_PROJECTS,
@@ -1415,6 +1419,7 @@ export function resolveMockProfile(rawUsername: string): UserProfileRecord {
       following: 74,
       totalLikes: 420,
       collaborations: 2,
+      ideas: 0,
     },
     defaultPerspective: "owner",
     projects: ANYA_PROJECTS.slice(0, 3).map((p, idx) => ({
