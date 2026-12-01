@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
 import {
   Briefcase,
   Calendar,
   CheckCircle2,
-  ChevronRight,
   Clock,
   Feather,
   Layers,
@@ -20,17 +19,18 @@ import { MyProjectsSection } from "./MyProjectsSection";
 import { MyServicesSection } from "./MyServicesSection";
 import { BookingsSection } from "./BookingsSection";
 import { MyPostsSection } from "./MyPostsSection";
+import { AddPostVersionModal } from "./AddPostVersionModal";
 import { IdeasCollaborationsSection } from "./IdeasCollaborationsSection";
 import { RecentActivitySection } from "./RecentActivitySection";
 import {
   CreateProjectModal,
   PublishPostModal,
   CreateServiceModal,
-  StartIdeaModal,
   BookingDetailModal,
 } from "./DashboardModals";
 import { AlternativeTimeModal } from "./AlternativeTimeModal";
 import { BookingMessagingModal } from "./BookingMessagingModal";
+import { openIdeaMessenger, openBookingMessenger } from "@/lib/centralizedMessaging";
 import {
   getStoredBookings,
   saveStoredBookings,
@@ -43,8 +43,16 @@ import {
   saveStoredProjects,
   createStoredProject,
   updateStoredProject,
+  deleteStoredProject,
   subscribeToProjects,
 } from "@/lib/projectStore";
+import {
+  isUuid,
+  mapApiServiceToProfileService,
+  mapDbProjectToProfileProject,
+  mapPostKindToPostType,
+  mapProfileProjectToApiPayload,
+} from "@/lib/dashboard-mappers";
 import {
   INITIAL_DASHBOARD_IDEAS,
   INITIAL_DASHBOARD_ACTIVITY,
@@ -53,7 +61,7 @@ import {
   type DashboardIdeaItem,
   type DashboardActivityItem,
 } from "@/data/mockDashboard";
-import { MOCK_PROFILES, type ProfileProjectItem, type ProfileServiceItem, type ProfilePostItem } from "@/data/mockProfiles";
+import type { ProfileProjectItem, ProfileServiceItem, ProfilePostItem } from "@/data/mockProfiles";
 
 export type DashboardSectionTab =
   | "projects"
@@ -81,32 +89,32 @@ interface ToastMessage {
 }
 
 export function DashboardClient({ currentUser }: DashboardClientProps) {
-  // Use session user or default to Anya Sharma persona
-  const defaultUser = MOCK_PROFILES.anya_art;
-  const user = {
-    displayName: currentUser?.displayName || currentUser?.name || defaultUser.displayName,
-    username: currentUser?.username || defaultUser.username,
-    avatarUrl: currentUser?.avatarUrl || defaultUser.avatarUrl,
-    headline: defaultUser.headline,
-    location: defaultUser.location,
-  };
+  const isAuthenticated = Boolean(currentUser?.id);
+
+  // Use session user or clean creator fallback, enriched from /api/dashboard
+  const [user, setUser] = useState({
+    displayName: currentUser?.displayName || currentUser?.name || "Creator",
+    username: currentUser?.username || "creator",
+    avatarUrl: currentUser?.avatarUrl || null,
+    headline: "",
+    location: "",
+  });
 
   // State collections
-  const [projects, setProjects] = useState<ProfileProjectItem[]>(() => getStoredProjects());
+  const [projects, setProjects] = useState<ProfileProjectItem[]>(() =>
+    isAuthenticated ? [] : getStoredProjects()
+  );
   const [editingProject, setEditingProject] = useState<ProfileProjectItem | null>(null);
   const [services, setServices] = useState<ProfileServiceItem[]>(INITIAL_DASHBOARD_SERVICES);
-  const [bookings, setBookings] = useState<UnifiedBookingItem[]>(() => getStoredBookings());
+  const [editingService, setEditingService] = useState<ProfileServiceItem | null>(null);
+  const [bookings, setBookings] = useState<UnifiedBookingItem[]>(() =>
+    isAuthenticated ? [] : getStoredBookings()
+  );
   const [ideas, setIdeas] = useState<DashboardIdeaItem[]>(INITIAL_DASHBOARD_IDEAS);
+  const [ideasCount, setIdeasCount] = useState<number>(0);
   const [posts, setPosts] = useState<ProfilePostItem[]>(INITIAL_DASHBOARD_POSTS);
+  const [editingPost, setEditingPost] = useState<any | null>(null);
   const [activity, setActivity] = useState<DashboardActivityItem[]>(INITIAL_DASHBOARD_ACTIVITY);
-
-  // Subscribe to persistent project store
-  React.useEffect(() => {
-    const unsubscribe = subscribeToProjects((updatedProjects) => {
-      setProjects(updatedProjects);
-    });
-    return unsubscribe;
-  }, []);
 
   // Active view tab
   const [activeTab, setActiveTab] = useState<DashboardSectionTab>("projects");
@@ -115,132 +123,399 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [publishPostOpen, setPublishPostOpen] = useState(false);
   const [createServiceOpen, setCreateServiceOpen] = useState(false);
-  const [startIdeaOpen, setStartIdeaOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<UnifiedBookingItem | null>(null);
   const [alternativeModalData, setAlternativeModalData] = useState<{
     booking: UnifiedBookingItem;
     actorRole: "creator" | "client";
   } | null>(null);
   const [messagingBooking, setMessagingBooking] = useState<UnifiedBookingItem | null>(null);
+  const [addVersionPostId, setAddVersionPostId] = useState<string | null>(null);
 
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast = (title: string, description?: string) => {
-    const id = `toast-${Date.now()}`;
+  const showToast = useCallback((title: string, description?: string) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { id, title, description }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
-  };
+  }, []);
 
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  // Authoritative dashboard sync from backend API
+  const refreshDashboard = useCallback(async () => {
+    if (!currentUser?.id) return;
+    try {
+      const res = await fetch("/api/dashboard", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      const payload = json?.data;
+      if (!payload) return;
+
+      if (payload.user) {
+        setUser((prev) => ({
+          ...prev,
+          displayName: payload.user.displayName || prev.displayName,
+          username: payload.user.username || prev.username,
+          avatarUrl: payload.user.avatarUrl ?? prev.avatarUrl,
+          headline: payload.user.headline || "",
+          location: payload.user.location || "",
+        }));
+      }
+      if (Array.isArray(payload.projects)) {
+        setProjects(payload.projects);
+        saveStoredProjects(payload.projects);
+      }
+      if (Array.isArray(payload.services)) {
+        setServices(payload.services.map(mapApiServiceToProfileService));
+      }
+      if (Array.isArray(payload.bookings)) {
+        setBookings(payload.bookings);
+        saveStoredBookings(payload.bookings);
+      }
+      if (Array.isArray(payload.posts)) {
+        setPosts(payload.posts);
+      }
+      if (Array.isArray(payload.activity)) {
+        setActivity(payload.activity);
+      }
+      if (typeof payload.stats?.ideasCount === "number") {
+        setIdeasCount(payload.stats.ideasCount);
+      }
+    } catch {
+      // Safe fallback to current state
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    refreshDashboard();
+  }, [refreshDashboard]);
+
+  // Subscribe to cross-component project updates when offline/unauthenticated
+  useEffect(() => {
+    if (isAuthenticated) return;
+    const unsubscribe = subscribeToProjects((updatedProjects) => {
+      setProjects(updatedProjects);
+    });
+    return unsubscribe;
+  }, [isAuthenticated]);
+
+  const refreshBookingsFromApi = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const res = await fetch("/api/bookings", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      const list: UnifiedBookingItem[] = json?.data?.bookings || [];
+      setBookings(list);
+      saveStoredBookings(list);
+      setSelectedBooking((prev) =>
+        prev ? list.find((b) => b.id === prev.id) || null : null
+      );
+      setMessagingBooking((prev) =>
+        prev ? list.find((b) => b.id === prev.id) || null : null
+      );
+    } catch {
+      // ignore network error
+    }
+  }, [isAuthenticated]);
+
+  const refreshPostsFromApi = useCallback(async () => {
+    const uid = currentUser?.id;
+    if (!uid) return;
+    try {
+      const [pubRes, draftRes] = await Promise.all([
+        fetch(`/api/posts?creatorId=${uid}&status=Published`, { cache: "no-store" }),
+        fetch(`/api/posts?creatorId=${uid}&status=Draft`, { cache: "no-store" }),
+      ]);
+      const pubJson = await pubRes.json();
+      const draftJson = await draftRes.json();
+      const combined = [
+        ...(draftJson.data?.posts || []),
+        ...(pubJson.data?.posts || []),
+      ];
+      setPosts(combined);
+    } catch {
+      // Fallback
+    }
+  }, [currentUser?.id]);
+
   // =========================================================================
   // Handlers for Projects
   // =========================================================================
-  const handleCreateOrUpdateProject = (proj: ProfileProjectItem) => {
-    const exists = projects.some((p) => p.id === proj.id);
-    let saved: ProfileProjectItem;
+  const handleCreateOrUpdateProject = async (proj: ProfileProjectItem) => {
+    if (isAuthenticated) {
+      try {
+        const isExisting = isUuid(proj.id) && projects.some((p) => p.id === proj.id);
+        const payload = mapProfileProjectToApiPayload(proj);
+        const res = await fetch(
+          isExisting ? `/api/projects/${proj.id}` : "/api/projects",
+          {
+            method: isExisting ? "PATCH" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        );
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Project Save Failed",
+            json?.error?.message || "Unable to save project."
+          );
+          return;
+        }
+        const saved = mapDbProjectToProfileProject(json.data);
+        setProjects((prev) => {
+          const next = isExisting
+            ? prev.map((p) => (p.id === saved.id ? saved : p))
+            : [saved, ...prev.filter((p) => p.id !== saved.id)];
+          saveStoredProjects(next);
+          return next;
+        });
+        showToast(
+          isExisting
+            ? saved.isPublished
+              ? "Project Updated & Published"
+              : "Draft Updated"
+            : saved.isPublished
+            ? "Project Published"
+            : "Draft Saved",
+          `'${saved.title}' has been saved to your atelier.`
+        );
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Failed to sync project with server.");
+        return;
+      }
+    }
 
+    const exists = projects.some((p) => p.id === proj.id);
     if (exists) {
-      saved = updateStoredProject(proj.id, proj) || proj;
+      const saved = updateStoredProject(proj.id, proj) || proj;
       setProjects((prev) => prev.map((p) => (p.id === proj.id ? saved : p)));
       showToast(
         saved.isPublished ? "Project Updated & Published" : "Draft Updated",
-        `'${saved.title}' has been updated ${saved.isPublished ? "and is live on your profile" : "in your draft workspace"}.`
+        `'${saved.title}' has been updated.`
       );
     } else {
-      saved = createStoredProject(proj);
+      const saved = createStoredProject(proj);
       setProjects((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
-      setActivity((prev) => [
-        {
-          id: `act-${Date.now()}`,
-          category: "project",
-          title: saved.isPublished ? "New project published" : "New project drafted",
-          description: `${saved.isPublished ? "Published" : "Drafted"} '${saved.title}' in your personal atelier.`,
-          timestamp: "Just now",
-          actorName: user.displayName,
-          actorHandle: user.username,
-          actorInitials: "AS",
-          actorTone: "#203B35",
-          actorAccent: "#C8BDE0",
-          targetSection: "projects",
-          unread: true,
-        },
-        ...prev,
-      ]);
       showToast(
         saved.isPublished ? "Project Published" : "Draft Saved",
-        `'${saved.title}' has been ${saved.isPublished ? "published to your public profile" : "saved as draft in your atelier"}.`
+        `'${saved.title}' has been saved.`
       );
     }
   };
 
-  const handleUpdateProjectStatus = (
+  const handleUpdateProjectStatus = async (
     projectId: string,
     newStatus: ProfileProjectItem["status"]
   ) => {
+    if (isAuthenticated && isUuid(projectId)) {
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Failed to update status.");
+          return;
+        }
+        const saved = mapDbProjectToProfileProject(json.data);
+        setProjects((prev) => {
+          const next = prev.map((p) => (p.id === projectId ? saved : p));
+          saveStoredProjects(next);
+          return next;
+        });
+        showToast("Status Updated", `Project status shifted to ${newStatus}.`);
+        return;
+      } catch {
+        showToast("Error", "Network error updating project status.");
+        return;
+      }
+    }
+
     const updated = updateStoredProject(projectId, { status: newStatus });
     if (updated) {
-      setProjects((prev) =>
-        prev.map((p) => (p.id === projectId ? updated : p))
-      );
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
       showToast("Status Updated", `Project status shifted to ${newStatus}.`);
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => (p.id === projectId ? { ...p, status: newStatus } : p))
-      );
     }
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    if (isAuthenticated && isUuid(projectId)) {
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, { method: "DELETE" });
+        if (!res.ok) {
+          const json = await res.json().catch(() => null);
+          showToast("Error", json?.error?.message || "Failed to delete project.");
+          return;
+        }
+        setProjects((prev) => {
+          const next = prev.filter((p) => p.id !== projectId);
+          saveStoredProjects(next);
+          return next;
+        });
+        showToast("Project Removed", "The project has been deleted from your workspace.");
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Network error deleting project.");
+        return;
+      }
+    }
+
+    deleteStoredProject(projectId);
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    showToast("Project Removed", "The project has been deleted from your workspace.");
   };
 
   // =========================================================================
   // Handlers for Services
   // =========================================================================
-  const handleCreateService = (newSrv: Partial<ProfileServiceItem>) => {
-    const created = newSrv as ProfileServiceItem;
+  const handleCreateOrUpdateService = async (srv: Partial<ProfileServiceItem>) => {
+    if (isAuthenticated) {
+      try {
+        const isExisting = Boolean(srv.id && isUuid(srv.id) && services.some((s) => s.id === srv.id));
+        const res = await fetch(
+          isExisting ? `/api/services/${srv.id}` : "/api/services",
+          {
+            method: isExisting ? "PATCH" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: srv.title,
+              category: srv.category || "General",
+              shortDescription: srv.shortDescription,
+              description: srv.fullDescription || srv.shortDescription || "Service package",
+              coverUrl: srv.coverUrl,
+              coverAlt: srv.coverAlt,
+              pricingModel: srv.pricingModel || "Fixed price",
+              priceAmount: srv.priceAmount ?? 0,
+              currency: srv.currency || "USD",
+              estimatedDuration: srv.estimatedDuration || "60 mins",
+              availabilityStatus: srv.availabilityStatus || "Available",
+              availabilityDetail: srv.availabilityDetail,
+              sessionFormat: srv.sessionFormat,
+              revisionsIncluded: srv.revisionsIncluded,
+              deliverables: srv.deliverables || [],
+              isPublished: srv.isPublished ?? true,
+            }),
+          }
+        );
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Service Error",
+            json?.error?.message || "Unable to save service."
+          );
+          return;
+        }
+        const saved = mapApiServiceToProfileService(json.data.service);
+        setServices((prev) =>
+          isExisting
+            ? prev.map((s) => (s.id === saved.id ? saved : s))
+            : [saved, ...prev]
+        );
+        showToast(
+          isExisting ? "Service Updated" : "Service Created",
+          `'${saved.title}' is now ${saved.isPublished ? "live on your profile" : "in draft mode"}.`
+        );
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Network error saving service.");
+        return;
+      }
+    }
+
+    const created = srv as ProfileServiceItem;
     setServices((prev) => [created, ...prev]);
-    setActivity((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        category: "service",
-        title: "New service created",
-        description: `Added '${created.title}' to your offerings.`,
-        timestamp: "Just now",
-        actorName: user.displayName,
-        actorHandle: user.username,
-        actorInitials: "AS",
-        actorTone: "#203B35",
-        actorAccent: "#C8BDE0",
-        targetSection: "services",
-        unread: true,
-      },
-      ...prev,
-    ]);
-    showToast("Service Created", `'${created.title}' is now ${created.isPublished ? "live on your profile" : "in draft mode"}.`);
+    showToast(
+      "Service Created",
+      `'${created.title}' is now ${created.isPublished ? "live on your profile" : "in draft mode"}.`
+    );
   };
 
-  const handleToggleServicePublication = (serviceId: string) => {
-    let nowLive = false;
-    let srvTitle = "";
+  const handleToggleServicePublication = async (serviceId: string) => {
+    const target = services.find((s) => s.id === serviceId);
+    if (!target) return;
+    const nextPublished = !target.isPublished;
+
+    if (isAuthenticated && isUuid(serviceId)) {
+      try {
+        const res = await fetch(`/api/services/${serviceId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isPublished: nextPublished }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Unable to update service.");
+          return;
+        }
+        const saved = mapApiServiceToProfileService(json.data.service);
+        setServices((prev) => prev.map((s) => (s.id === serviceId ? saved : s)));
+        showToast(
+          saved.isPublished ? "Service Published" : "Service Set to Draft",
+          `'${saved.title}' is ${saved.isPublished ? "now visible to prospective clients" : "hidden from public view"}.`
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error updating service.");
+        return;
+      }
+    }
 
     setServices((prev) =>
-      prev.map((s) => {
-        if (s.id === serviceId) {
-          nowLive = !s.isPublished;
-          srvTitle = s.title;
-          return { ...s, isPublished: !s.isPublished };
-        }
-        return s;
-      })
+      prev.map((s) =>
+        s.id === serviceId ? { ...s, isPublished: nextPublished } : s
+      )
     );
-
     showToast(
-      nowLive ? "Service Published" : "Service Set to Draft",
-      `'${srvTitle}' is ${nowLive ? "now visible to prospective clients" : "hidden from public view"}.`
+      nextPublished ? "Service Published" : "Service Set to Draft",
+      `'${target.title}' is ${nextPublished ? "now visible" : "hidden"}.`
     );
+  };
+
+  const handleDeleteService = async (serviceId: string) => {
+    if (isAuthenticated && isUuid(serviceId)) {
+      try {
+        const res = await fetch(`/api/services/${serviceId}`, {
+          method: "DELETE",
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Failed to delete service.");
+          return;
+        }
+        if (json.data?.archived && json.data?.service) {
+          const archived = mapApiServiceToProfileService(json.data.service);
+          setServices((prev) => prev.map((s) => (s.id === serviceId ? archived : s)));
+          showToast(
+            "Service Archived",
+            "Service set to draft because historical bookings reference it."
+          );
+        } else {
+          setServices((prev) => prev.filter((s) => s.id !== serviceId));
+          showToast("Service Deleted", "The service has been removed.");
+        }
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Network error deleting service.");
+        return;
+      }
+    }
+
+    setServices((prev) => prev.filter((s) => s.id !== serviceId));
+    showToast("Service Deleted", "The service has been removed.");
   };
 
   // =========================================================================
@@ -256,7 +531,46 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     });
   };
 
-  const handleSelectBookingToProceed = (bookingId: string) => {
+  const applyServerBooking = (updatedBooking: UnifiedBookingItem) => {
+    updateBookingsAndPersist((prev) =>
+      prev.some((b) => b.id === updatedBooking.id)
+        ? prev.map((b) => (b.id === updatedBooking.id ? updatedBooking : b))
+        : [updatedBooking, ...prev]
+    );
+    setSelectedBooking((prev) =>
+      prev?.id === updatedBooking.id ? updatedBooking : prev
+    );
+    setMessagingBooking((prev) =>
+      prev?.id === updatedBooking.id ? updatedBooking : prev
+    );
+  };
+
+  const handleSelectBookingToProceed = async (bookingId: string) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/select`, {
+          method: "POST",
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Unable to select booking.");
+          return;
+        }
+        if (json.data?.booking) {
+          applyServerBooking({ ...json.data.booking, direction: "incoming" });
+        }
+        showToast(
+          "Client Selected to Proceed",
+          "Private messaging unlocked. Competing requests remain pending until confirmed."
+        );
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Network error selecting booking.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) =>
         b.id === bookingId
@@ -275,7 +589,31 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleReleaseSelection = (bookingId: string) => {
+  const handleReleaseSelection = async (bookingId: string) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/release`, {
+          method: "POST",
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Unable to release selection.");
+          return;
+        }
+        if (json.data?.booking) {
+          applyServerBooking({ ...json.data.booking, direction: "incoming" });
+        }
+        showToast(
+          "Selection Released",
+          "Request returned to pending queue. Competing requests remain active."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error releasing selection.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) =>
         b.id === bookingId
@@ -289,19 +627,72 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleDeclineBooking = (bookingId: string) => {
+  const handleDeclineBooking = async (bookingId: string) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/decline`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Unable to decline booking.");
+          return;
+        }
+        await refreshBookingsFromApi();
+        showToast("Booking Declined", "Request has been closed.");
+        return;
+      } catch {
+        showToast("Error", "Network error declining booking.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, status: "Declined" } : b))
     );
     showToast("Booking Declined", "Request has been archived.");
   };
 
-  const handleSubmitAlternativeProposal = (
+  const handleSubmitAlternativeProposal = async (
     bookingId: string,
     proposedDate: string,
     proposedSlot: string,
     note?: string
   ) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/negotiation`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "propose",
+            proposedDate,
+            proposedSlot,
+            note,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Proposal Failed",
+            json?.error?.message || "Could not propose alternative time."
+          );
+          return;
+        }
+        await refreshBookingsFromApi();
+        showToast(
+          "Alternative Proposal Sent",
+          "Dual slot holds (S1 & S2) active. 24-hour response timer reset for recipient."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error submitting alternative time.");
+        return;
+      }
+    }
+
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const actorRole = alternativeModalData?.actorRole || "creator";
 
@@ -346,10 +737,37 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleAcceptAlternative = (
+  const handleAcceptAlternative = async (
     bookingId: string,
     actor: "creator" | "client"
   ) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/negotiation`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "accept" }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Accept Failed",
+            json?.error?.message || "Could not accept proposed time."
+          );
+          return;
+        }
+        await refreshBookingsFromApi();
+        showToast(
+          "Alternative Time Accepted",
+          "Booking time updated to agreed slot. Original slot released."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error accepting alternative time.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) => {
         if (b.id !== bookingId) return b;
@@ -382,10 +800,37 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleDeclineAlternative = (
+  const handleDeclineAlternative = async (
     bookingId: string,
     actor: "creator" | "client"
   ) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/negotiation`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "decline" }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Decline Failed",
+            json?.error?.message || "Could not decline alternative proposal."
+          );
+          return;
+        }
+        await refreshBookingsFromApi();
+        showToast(
+          "Alternative Declined",
+          "Alternative slot released. Original booking slot and selection state restored."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error declining alternative time.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) => {
         if (b.id !== bookingId) return b;
@@ -418,7 +863,36 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleConfirmBooking = (bookingId: string) => {
+  const handleConfirmBooking = async (bookingId: string) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/confirm`, {
+          method: "POST",
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Confirmation Failed",
+            json?.error?.message || "Could not confirm booking."
+          );
+          return;
+        }
+        const closedCount = Number(json.data?.closedCompetingCount ?? 0);
+        await refreshBookingsFromApi();
+        refreshDashboard();
+        showToast(
+          "Booking Confirmed",
+          closedCount > 0
+            ? `Agreed slot reserved. ${closedCount} competing pending request(s) closed.`
+            : "Agreed slot reserved. Competing pending requests closed."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error confirming booking.");
+        return;
+      }
+    }
+
     let closedCount = 0;
     updateBookingsAndPersist((prev) => {
       const res = confirmBookingAndCloseCompeting(prev, bookingId);
@@ -434,7 +908,36 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     );
   };
 
-  const handleSendMessage = (
+  const handleCompleteBooking = async (bookingId: string) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/complete`, {
+          method: "POST",
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Error", json?.error?.message || "Could not complete booking.");
+          return;
+        }
+        await refreshBookingsFromApi();
+        showToast(
+          "Booking Completed",
+          "Session marked completed. Chat history is preserved in read-only mode."
+        );
+        return;
+      } catch {
+        showToast("Error", "Network error completing booking.");
+        return;
+      }
+    }
+
+    updateBookingsAndPersist((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status: "Completed" } : b))
+    );
+    showToast("Booking Completed", "Session archived cleanly.");
+  };
+
+  const handleSendMessage = async (
     bookingId: string,
     content: string,
     attachment?: {
@@ -443,6 +946,50 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       caption?: string;
     }
   ) => {
+    if (isAuthenticated && isUuid(bookingId)) {
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content,
+            ...(attachment
+              ? {
+                  attachmentUrl: attachment.url,
+                  attachmentType: attachment.type,
+                  attachmentCaption: attachment.caption,
+                }
+              : {}),
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          showToast(
+            "Message Blocked",
+            json?.error?.message || "Unable to send message."
+          );
+          return;
+        }
+        const serverMsg: BookingMessage | undefined = json.data?.message;
+        if (serverMsg) {
+          updateBookingsAndPersist((prev) =>
+            prev.map((b) => {
+              if (b.id !== bookingId) return b;
+              const updated = { ...b, messages: [...b.messages, serverMsg] };
+              if (messagingBooking && messagingBooking.id === bookingId) {
+                setMessagingBooking(updated);
+              }
+              return updated;
+            })
+          );
+        }
+        return;
+      } catch {
+        showToast("Error", "Network error sending message.");
+        return;
+      }
+    }
+
     updateBookingsAndPersist((prev) =>
       prev.map((b) => {
         if (b.id !== bookingId) return b;
@@ -473,7 +1020,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   };
 
   const handleOpenMessaging = (booking: UnifiedBookingItem) => {
-    // Messaging becomes available when a booking reaches Selected status, not only Confirmed.
     if (booking.status === "Pending") {
       showToast(
         "Messaging Inactive",
@@ -481,64 +1027,114 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       );
       return;
     }
-    setMessagingBooking(booking);
+    openBookingMessenger(booking.id);
   };
 
   // =========================================================================
   // Handlers for Posts
   // =========================================================================
-  const handlePublishPost = (newPost: Partial<ProfilePostItem>) => {
+  const handlePublishOrUpdatePost = async (newPost: Partial<ProfilePostItem>) => {
+    if (isAuthenticated) {
+      try {
+        const isExisting = Boolean(newPost.id && isUuid(newPost.id));
+        const bodyPayload = {
+          title:
+            newPost.title?.trim() ||
+            newPost.content?.trim().slice(0, 80) ||
+            "Studio Note",
+          description: newPost.content?.trim() || "",
+          type: mapPostKindToPostType(newPost.kind),
+          status: newPost.status === "Draft" ? "Draft" : "Published",
+          visibility: "Public",
+          feedbackRequested: newPost.kind === "Critique Request",
+          projectId: isUuid(newPost.projectRef?.id)
+            ? newPost.projectRef!.id
+            : null,
+          tags: Array.isArray(newPost.tags) ? newPost.tags : [],
+        };
+
+        const res = await fetch(
+          isExisting ? `/api/posts/${newPost.id}` : "/api/posts",
+          {
+            method: isExisting ? "PATCH" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(bodyPayload),
+          }
+        );
+        const json = await res.json();
+        if (!res.ok) {
+          showToast("Post Error", json?.error?.message || "Failed to save post.");
+          return;
+        }
+
+        const saved = json.data;
+        setPosts((prev) =>
+          isExisting
+            ? prev.map((p) => (p.id === saved.id ? saved : p))
+            : [saved, ...prev]
+        );
+        showToast(
+          bodyPayload.status === "Draft"
+            ? "Draft Saved"
+            : isExisting
+            ? "Post Updated"
+            : "Post Published",
+          bodyPayload.status === "Draft"
+            ? "Your draft has been saved to your dashboard."
+            : "Your studio update is now live on the Community Feed."
+        );
+        refreshDashboard();
+        return;
+      } catch {
+        showToast("Error", "Network error saving post.");
+        return;
+      }
+    }
+
     const created = newPost as ProfilePostItem;
     setPosts((prev) => [created, ...prev]);
-    setActivity((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        category: "post",
-        title: "Post published to community",
-        description: `Shared '${created.title || created.kind}' to the community feed.`,
-        timestamp: "Just now",
-        actorName: user.displayName,
-        actorHandle: user.username,
-        actorInitials: "AS",
-        actorTone: "#203B35",
-        actorAccent: "#C8BDE0",
-        targetSection: "posts",
-      },
-      ...prev,
-    ]);
-    showToast("Post Published", "Your studio update is now live on the Community Feed.");
+    showToast("Post Published", "Your studio update has been added.");
   };
 
-  const handleDeletePost = (postId: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== postId));
-    showToast("Post Removed", "The post has been deleted from your studio.");
+  const handlePublishDraft = async (postId: string) => {
+    try {
+      const res = await fetch(`/api/posts/${postId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "Published" }),
+      });
+      if (res.ok) {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, status: "Published" } : p))
+        );
+        showToast("Draft Published", "Your post is now published to the Community Feed.");
+        refreshDashboard();
+      } else {
+        showToast("Error", "Failed to publish draft.");
+      }
+    } catch {
+      showToast("Error", "Failed to publish draft.");
+    }
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
+      if (res.ok || !isUuid(postId)) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+        showToast("Post Removed", "The post has been deleted from your studio.");
+        refreshDashboard();
+      } else {
+        showToast("Error", "Failed to delete post.");
+      }
+    } catch {
+      showToast("Error", "Failed to delete post.");
+    }
   };
 
   // =========================================================================
   // Handlers for Ideas & Collaborations
   // =========================================================================
-  const handleStartIdea = (newIdea: Partial<DashboardIdeaItem>) => {
-    const created = newIdea as DashboardIdeaItem;
-    setIdeas((prev) => [created, ...prev]);
-    setActivity((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        category: "idea",
-        title: "New idea initiated",
-        description: `Started '${created.title}' in the collaborative spaces.`,
-        timestamp: "Just now",
-        actorName: user.displayName,
-        actorHandle: user.username,
-        actorInitials: "AS",
-        actorTone: "#203B35",
-        actorAccent: "#C8BDE0",
-        targetSection: "ideas",
-      },
-      ...prev,
-    ]);
-    showToast("Idea Spark Seeded", `'${created.title}' is now open for collaboration.`);
-  };
-
   const handleAdvanceIdeaStage = (ideaId: string) => {
     const STAGES: DashboardIdeaItem["stage"][] = [
       "Spark",
@@ -578,6 +1174,18 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   };
 
   // Handle tab switching & section navigation
+  const handleSelectTab = (tab: DashboardSectionTab) => {
+    setActiveTab(tab);
+    if (tab === "activity" && isAuthenticated) {
+      fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_activity_read" }),
+      }).catch(() => {});
+      setActivity((prev) => prev.map((a) => ({ ...a, unread: false })));
+    }
+  };
+
   const handleNavigateSection = (sectionId: string) => {
     if (
       sectionId === "projects" ||
@@ -587,7 +1195,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       sectionId === "ideas" ||
       sectionId === "activity"
     ) {
-      setActiveTab(sectionId as DashboardSectionTab);
+      handleSelectTab(sectionId as DashboardSectionTab);
     }
     setTimeout(() => {
       const element = document.getElementById(sectionId);
@@ -631,7 +1239,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       id: "ideas",
       label: "Ideas & Collabs",
       icon: Lightbulb,
-      count: ideas.length,
+      count: isAuthenticated ? Math.max(ideasCount, ideas.length) : ideas.length,
     },
     {
       id: "activity",
@@ -644,22 +1252,26 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen w-full bg-[#F6F3EB] text-[#282B2A] selection:bg-[#203B35] selection:text-[#F6F3EB] overflow-x-clip flex flex-col justify-between">
-        {/* ======================================================== */}
-        {/* Platform Navigation Bar                                   */}
-        {/* ======================================================== */}
+        {/* Platform Navigation Bar */}
         <AuthenticatedNavbar
           activeNav="dashboard"
-          onCreatePost={() => setPublishPostOpen(true)}
+          onCreatePost={() => {
+            setEditingPost(null);
+            setPublishPostOpen(true);
+          }}
         />
 
-        {/* ======================================================== */}
-        {/* Main Dashboard Workspace                                 */}
-        {/* ======================================================== */}
+        {/* Main Dashboard Workspace */}
         <main className="relative z-10 mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-12 py-7 sm:py-10 space-y-10 sm:space-y-12">
           {/* Section 1: Welcome Overview */}
           <WelcomeOverviewSection
             user={user}
+            projects={projects}
+            services={services}
             bookings={bookings}
+            ideas={ideas}
+            posts={posts}
+            onNavigateSection={handleNavigateSection}
           />
 
           {/* Workspace Sections Filter Bar */}
@@ -681,7 +1293,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
                       id={`tab-${tab.id}`}
                       aria-selected={isActive}
                       aria-controls={`panel-${tab.id}`}
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => handleSelectTab(tab.id)}
                       className={`inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-1.5 sm:gap-2 rounded-full px-3.5 sm:px-4 py-2 text-[12px] sm:text-[13px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
                         isActive
                           ? "bg-[#203B35] text-[#F6F3EB] shadow-sm"
@@ -715,6 +1327,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
                 setCreateProjectOpen(true);
               }}
               onUpdateProjectStatus={handleUpdateProjectStatus}
+              onDeleteProject={handleDeleteProject}
               onSelectProject={(p) => {
                 setEditingProject(p);
                 setCreateProjectOpen(true);
@@ -726,11 +1339,16 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           {activeTab === "services" && (
             <MyServicesSection
               services={services}
-              onCreateService={() => setCreateServiceOpen(true)}
+              username={user.username}
+              onCreateService={() => {
+                setEditingService(null);
+                setCreateServiceOpen(true);
+              }}
               onTogglePublication={handleToggleServicePublication}
-              onEditService={(s) =>
-                showToast("Edit Service", `Opening settings for '${s.title}'.`)
-              }
+              onEditService={(s) => {
+                setEditingService(s);
+                setCreateServiceOpen(true);
+              }}
             />
           )}
 
@@ -743,6 +1361,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
               onReleaseSelection={handleReleaseSelection}
               onDeclineBooking={handleDeclineBooking}
               onConfirmBooking={handleConfirmBooking}
+              onCompleteBooking={handleCompleteBooking}
               onOpenBookingDetail={(b) => setSelectedBooking(b)}
               onOpenAlternativeModal={(booking, actorRole) =>
                 setAlternativeModalData({ booking, actorRole })
@@ -757,11 +1376,17 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           {activeTab === "posts" && (
             <MyPostsSection
               posts={posts}
-              onPublishPost={() => setPublishPostOpen(true)}
+              onPublishPost={() => {
+                setEditingPost(null);
+                setPublishPostOpen(true);
+              }}
               onDeletePost={handleDeletePost}
-              onEditPost={(p) =>
-                showToast("Edit Post", `Editing '${p.title || p.kind}'.`)
-              }
+              onPublishDraft={handlePublishDraft}
+              onAddVersion={(postId) => setAddVersionPostId(postId)}
+              onEditPost={(p) => {
+                setEditingPost(p);
+                setPublishPostOpen(true);
+              }}
             />
           )}
 
@@ -769,11 +1394,9 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           {activeTab === "ideas" && (
             <IdeasCollaborationsSection
               ideas={ideas}
-              onStartIdea={() => setStartIdeaOpen(true)}
               onAdvanceStage={handleAdvanceIdeaStage}
-              onSelectIdea={(i) =>
-                showToast("Collaborative Space", `Entering shared canvas for '${i.title}'.`)
-              }
+              onSelectIdea={(i) => openIdeaMessenger(i.id, i.title)}
+              onOpenIdeaChat={(ideaId) => openIdeaMessenger(ideaId)}
             />
           )}
 
@@ -786,9 +1409,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           )}
         </main>
 
-        {/* ======================================================== */}
-        {/* Modals                                                   */}
-        {/* ======================================================== */}
+        {/* Modals */}
         <CreateProjectModal
           isOpen={createProjectOpen}
           onClose={() => {
@@ -796,26 +1417,30 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
             setEditingProject(null);
           }}
           onSubmit={handleCreateOrUpdateProject}
+          onDelete={handleDeleteProject}
           initialProject={editingProject}
         />
 
         <PublishPostModal
           isOpen={publishPostOpen}
-          onClose={() => setPublishPostOpen(false)}
-          onSubmit={handlePublishPost}
+          onClose={() => {
+            setPublishPostOpen(false);
+            setEditingPost(null);
+          }}
+          onSubmit={handlePublishOrUpdatePost}
           availableProjects={projects}
+          initialPost={editingPost}
         />
 
         <CreateServiceModal
           isOpen={createServiceOpen}
-          onClose={() => setCreateServiceOpen(false)}
-          onSubmit={handleCreateService}
-        />
-
-        <StartIdeaModal
-          isOpen={startIdeaOpen}
-          onClose={() => setStartIdeaOpen(false)}
-          onSubmit={handleStartIdea}
+          onClose={() => {
+            setCreateServiceOpen(false);
+            setEditingService(null);
+          }}
+          onSubmit={handleCreateOrUpdateService}
+          onDelete={handleDeleteService}
+          initialService={editingService}
         />
 
         <BookingDetailModal
@@ -824,6 +1449,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           onSelectToProceed={handleSelectBookingToProceed}
           onReleaseSelection={handleReleaseSelection}
           onConfirmBooking={handleConfirmBooking}
+          onCompleteBooking={handleCompleteBooking}
           onDecline={handleDeclineBooking}
           onOpenAlternative={(booking, actorRole) =>
             setAlternativeModalData({ booking, actorRole })
@@ -851,9 +1477,21 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           onSendMessage={handleSendMessage}
         />
 
-        {/* ======================================================== */}
-        {/* Floating Toast Notification Container                   */}
-        {/* ======================================================== */}
+        {addVersionPostId && (
+          <AddPostVersionModal
+            isOpen={Boolean(addVersionPostId)}
+            postId={addVersionPostId}
+            postTitle={posts.find((p) => p.id === addVersionPostId)?.title}
+            onClose={() => setAddVersionPostId(null)}
+            onVersionAdded={() => {
+              showToast("Version Added", "New version has been saved to your post.");
+              refreshPostsFromApi();
+              refreshDashboard();
+            }}
+          />
+        )}
+
+        {/* Floating Toast Notification Container */}
         <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none">
           <AnimatePresence>
             {toasts.map((toast) => (

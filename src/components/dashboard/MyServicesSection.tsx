@@ -26,6 +26,7 @@ import { getAvailabilityStyle } from "@/components/profile/ProfileServicesTab";
 
 interface MyServicesSectionProps {
   services: ProfileServiceItem[];
+  username?: string;
   onCreateService: () => void;
   onTogglePublication: (serviceId: string) => void;
   onEditService?: (service: ProfileServiceItem) => void;
@@ -33,6 +34,7 @@ interface MyServicesSectionProps {
 
 export function MyServicesSection({
   services,
+  username,
   onCreateService,
   onTogglePublication,
   onEditService,
@@ -250,7 +252,7 @@ export function MyServicesSection({
                     <span>Edit</span>
                   </button>
                   <Link
-                    href={`/profile/anya_art?tab=services`}
+                    href={username ? `/profile/${encodeURIComponent(username)}?tab=services` : "/dashboard?tab=services"}
                     className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] hover:border-[#203B35] transition-all"
                   >
                     <span>Preview</span>

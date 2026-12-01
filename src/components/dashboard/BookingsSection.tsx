@@ -35,6 +35,7 @@ interface BookingsSectionProps {
   onReleaseSelection: (bookingId: string) => void;
   onDeclineBooking: (bookingId: string) => void;
   onConfirmBooking?: (bookingId: string) => void;
+  onCompleteBooking?: (bookingId: string) => void;
   onOpenBookingDetail: (booking: UnifiedBookingItem) => void;
   onOpenAlternativeModal: (booking: UnifiedBookingItem, actorRole: "creator" | "client") => void;
   onAcceptAlternative: (bookingId: string, actor: "creator" | "client") => void;
@@ -44,11 +45,12 @@ interface BookingsSectionProps {
 
 export function BookingsSection({
   bookings,
-  currentUserHandle = "anya_art",
+  currentUserHandle = "",
   onSelectBookingToProceed,
   onReleaseSelection,
   onDeclineBooking,
   onConfirmBooking,
+  onCompleteBooking,
   onOpenBookingDetail,
   onOpenAlternativeModal,
   onAcceptAlternative,
@@ -714,6 +716,17 @@ export function BookingsSection({
                                         Decline
                                       </button>
                                     </>
+                                  )}
+
+                                  {isConfirmed && onCompleteBooking && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onCompleteBooking(booking.id)}
+                                      className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-3.5 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
+                                    >
+                                      <Check className="h-3 w-3 text-[#9DB5A5]" />
+                                      <span>Mark Completed</span>
+                                    </button>
                                   )}
 
                                   {/* Confirmed / Completed -> Scoped Messaging */}

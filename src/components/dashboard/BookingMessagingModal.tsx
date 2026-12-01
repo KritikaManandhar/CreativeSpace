@@ -38,9 +38,9 @@ interface BookingMessagingModalProps {
 
 export function BookingMessagingModal({
   booking,
-  currentUserId = "u-anya",
-  currentUserName = "Anya Sharma",
-  currentUserHandle = "anya_art",
+  currentUserId = "",
+  currentUserName = "Creator",
+  currentUserHandle = "",
   isOpen,
   onClose,
   onSendMessage,
@@ -94,8 +94,10 @@ export function BookingMessagingModal({
   };
 
   const handleAttachPresetQR = () => {
+    const paymentTarget = prompt("Enter payment / settlement URL for QR code:");
+    if (!paymentTarget?.trim()) return;
     setAttachment({
-      url: "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=https%3A%2F%2Fsharma.studio%2Fpay%2Fcover-winter",
+      url: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(paymentTarget.trim())}`,
       type: "qr_code",
       caption: `${booking.creatorName} Atelier · Direct Settlement QR`,
     });
