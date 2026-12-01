@@ -3,7 +3,6 @@
 import React, { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
@@ -12,11 +11,37 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Mail,
   Sparkles,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import { useSession } from "@/components/providers/AuthProvider";
+import { createSupabaseBrowserClient } from "@/lib/supabase";
 import { RegisterSchema } from "@/lib/validations/auth";
 import { PolicyModal } from "./PolicyModals";
+
+function GoogleIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.27 21.42 7.34 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.02 0 12s.45 3.82 1.25 5.42l4.03-3.15Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.27 2.58 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98Z"
+      />
+    </svg>
+  );
+}
 
 type FieldKey = "fullName" | "email" | "password" | "confirmPassword" | "terms";
 type FieldErrors = Partial<Record<FieldKey, string>>;
@@ -157,6 +182,7 @@ function InlineFieldError({ id, message }: { id: string; message?: string }) {
 
 export function SignupForm() {
   const router = useRouter();
+  const { update: refreshSession } = useSession();
 
   // Form state (unified USER registration — no client role selector)
   const [fullName, setFullName] = useState("");
@@ -174,6 +200,7 @@ export function SignupForm() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [emailConflictError, setEmailConflictError] = useState<string | null>(null);
   const [successEntering, setSuccessEntering] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [policyModalType, setPolicyModalType] = useState<"terms" | "privacy" | null>(null);
 
   // Refs for focus management on invalid submit
@@ -230,6 +257,35 @@ export function SignupForm() {
     else if (errors.terms) termsInputRef.current?.focus();
   };
 
+  const handleGoogleSignUp = async () => {
+    setIsLoading(true);
+    setServerError(null);
+
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const currentOrigin =
+        typeof window !== "undefined" ? window.location.origin : "";
+      const redirectTo = `${currentOrigin}/auth/callback?next=/dashboard`;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo,
+        },
+      });
+
+      if (error) {
+        setServerError(error.message || "Failed to initialize Google registration.");
+        setIsLoading(false);
+      }
+    } catch {
+      setServerError(
+        "Unable to initiate Google registration. Please check your connection and try again."
+      );
+      setIsLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
@@ -280,16 +336,6 @@ export function SignupForm() {
       }
 
       if (!res || !res.ok || !data?.success) {
-        // Minimum temporary development-only access when local backend/database is offline
-        if (process.env.NODE_ENV !== "production") {
-          setSuccessEntering(true);
-          setTimeout(() => {
-            router.push("/dashboard");
-            router.refresh();
-          }, 600);
-          return;
-        }
-
         const apiMessage =
           data?.error?.message ||
           "Unable to complete registration. Please verify your details.";
@@ -304,34 +350,23 @@ export function SignupForm() {
 
       setSuccessEntering(true);
 
-      const loginRes = await signIn("credentials", {
-        redirect: false,
-        email: trimmedEmail,
-        password,
+      const loginRes = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: trimmedEmail,
+          password,
+        }),
       });
 
-      if (loginRes?.error) {
-        if (process.env.NODE_ENV !== "production") {
-          router.push("/dashboard");
-          router.refresh();
-        } else {
-          router.push("/login?registered=true");
-        }
+      if (!loginRes.ok) {
+        router.push("/login?registered=true");
       } else {
+        await refreshSession().catch(() => null);
         router.push("/dashboard");
         router.refresh();
       }
     } catch {
-      // Minimum temporary development-only access when local backend/database is offline
-      if (process.env.NODE_ENV !== "production") {
-        setSuccessEntering(true);
-        setTimeout(() => {
-          router.push("/dashboard");
-          router.refresh();
-        }, 600);
-        return;
-      }
-
       setServerError("An unexpected error occurred. Please try again.");
       setIsLoading(false);
       setSuccessEntering(false);
@@ -346,7 +381,40 @@ export function SignupForm() {
           <CelestialSpark className="h-3.5 w-3.5 text-[#9DB5A5]" />
         </div>
 
-        {successEntering ? (
+        {registeredEmail ? (
+          <div className="py-8 flex flex-col items-center justify-center text-center space-y-5 animate-fade-up">
+            <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#203B35] text-[#F6F3EB] shadow-lg shadow-[#203B35]/20">
+              <Mail className="h-7 w-7 text-[#C8BDE0]" />
+              <div className="absolute inset-0 rounded-full border-2 border-[#9DB5A5] animate-ping opacity-25" />
+            </div>
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#5D635F]">
+                Verification Email Dispatched
+              </p>
+              <h2 className="font-serif text-2xl sm:text-3xl font-normal text-[#203B35]">
+                Check Your Inbox
+              </h2>
+              <p className="text-sm text-[#282B2A]/75 max-w-sm">
+                We sent a verification link to <strong className="text-[#203B35]">{registeredEmail}</strong>. Please click the link to activate your account and start creating.
+              </p>
+            </div>
+            <div className="pt-3 flex flex-col sm:flex-row gap-3 w-full">
+              <a
+                href="/verify-email"
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-full border border-[#203B35]/20 bg-white/60 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-[#203B35] hover:bg-white transition-all"
+              >
+                Resend Email
+              </a>
+              <a
+                href={`/login?registered=true&email=${encodeURIComponent(registeredEmail)}`}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#203B35] px-5 py-3 text-xs font-semibold uppercase tracking-wider text-[#F6F3EB] hover:bg-[#2A4C44] transition-all"
+              >
+                <span>Go to Sign In</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+        ) : successEntering ? (
           <div className="py-12 flex flex-col items-center justify-center text-center space-y-4 animate-fade-up">
             <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#203B35] text-[#F6F3EB] shadow-lg shadow-[#203B35]/20">
               <Sparkles className="h-7 w-7 text-[#C8BDE0]" />
@@ -397,7 +465,29 @@ export function SignupForm() {
               )}
             </AnimatePresence>
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
+            {/* Google OAuth Quick Sign Up */}
+            <div className="mt-5 space-y-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignUp}
+                disabled={isLoading}
+                aria-label="Continue with Google"
+                className="w-full h-11 sm:h-12 rounded-xl border border-[#203B35]/15 bg-[#FAF8F3] hover:bg-[#F6F3EB] active:scale-[0.99] text-[14px] font-medium text-[#203B35] flex items-center justify-center gap-2.5 transition-all duration-200 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 disabled:opacity-60"
+              >
+                <GoogleIcon className="h-4 w-4" />
+                <span>Continue with Google</span>
+              </button>
+
+              <div className="relative flex items-center py-1 select-none">
+                <div className="grow border-t border-[#203B35]/10" />
+                <span className="shrink-0 px-3 font-mono text-[10.5px] uppercase tracking-wider text-[#5D635F]">
+                  or with email
+                </span>
+                <div className="grow border-t border-[#203B35]/10" />
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-2 space-y-4" noValidate>
               {/* 1. Full Name */}
               <div className="space-y-1.5">
                 <label
@@ -413,9 +503,12 @@ export function SignupForm() {
                   type="text"
                   required
                   autoComplete="name"
-                  placeholder="Enter your full name"
+                  placeholder="e.g. Maya Lin"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (serverError) setServerError(null);
+                  }}
                   onBlur={() => markTouched("fullName")}
                   disabled={isLoading}
                   aria-invalid={Boolean(visibleErrors.fullName)}
@@ -444,10 +537,12 @@ export function SignupForm() {
                   type="email"
                   required
                   autoComplete="email"
+                  inputMode="email"
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
+                    if (serverError) setServerError(null);
                     if (emailConflictError) setEmailConflictError(null);
                   }}
                   onBlur={() => markTouched("email")}
@@ -463,30 +558,14 @@ export function SignupForm() {
                 <InlineFieldError id={emailErrId} message={visibleErrors.email} />
               </div>
 
-              {/* 3. Password */}
+              {/* 3. Password & Live Complexity Meter */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor={passwordId}
-                    className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#203B35]"
-                  >
-                    Password
-                  </label>
-                  {passwordEval.label && (
-                    <span
-                      className={`font-mono text-[10.5px] uppercase tracking-wider font-semibold ${
-                        passwordEval.score === 1
-                          ? "text-[#9F311D]"
-                          : passwordEval.score === 2
-                          ? "text-[#4D6B59]"
-                          : "text-[#203B35]"
-                      }`}
-                    >
-                      {passwordEval.label}
-                    </span>
-                  )}
-                </div>
-
+                <label
+                  htmlFor={passwordId}
+                  className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#203B35]"
+                >
+                  Password
+                </label>
                 <div className="relative">
                   <input
                     ref={passwordInputRef}
@@ -495,9 +574,12 @@ export function SignupForm() {
                     type={showPassword ? "text" : "password"}
                     required
                     autoComplete="new-password"
-                    placeholder="Create a password"
+                    placeholder="At least 6 characters"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (serverError) setServerError(null);
+                    }}
                     onBlur={() => markTouched("password")}
                     disabled={isLoading}
                     aria-invalid={Boolean(visibleErrors.password)}
@@ -522,104 +604,54 @@ export function SignupForm() {
                     )}
                   </button>
                 </div>
-
                 <InlineFieldError id={passwordErrId} message={visibleErrors.password} />
 
-                {/* Password Strength & Requirement Indicators */}
-                <AnimatePresence initial={false}>
-                  {password.length > 0 && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.2 }}
-                      className="pt-1 space-y-1.5"
-                    >
-                      <div className="flex h-1.5 w-full gap-1.5 overflow-hidden rounded-full bg-[#203B35]/10">
+                {/* Password Strength Meter */}
+                {password.length > 0 && (
+                  <div className="pt-1.5 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <div className="h-1 flex-1 rounded-full bg-[#203B35]/10 overflow-hidden">
                         <div
-                          className={`h-full flex-1 rounded-full transition-colors duration-300 ${
+                          className={`h-full transition-all duration-300 ${
                             passwordEval.score === 1
-                              ? "bg-[#B8422C]"
+                              ? "w-1/3 bg-[#B8422C]"
                               : passwordEval.score === 2
-                              ? "bg-[#7C9A87]"
-                              : "bg-[#203B35]"
-                          }`}
-                        />
-                        <div
-                          className={`h-full flex-1 rounded-full transition-colors duration-300 ${
-                            passwordEval.score >= 2
-                              ? passwordEval.score === 2
-                                ? "bg-[#7C9A87]"
-                                : "bg-[#203B35]"
-                              : "bg-transparent"
-                          }`}
-                        />
-                        <div
-                          className={`h-full flex-1 rounded-full transition-colors duration-300 ${
-                            passwordEval.score >= 3 ? "bg-[#203B35]" : "bg-transparent"
+                              ? "w-2/3 bg-[#D97706]"
+                              : "w-full bg-[#203B35]"
                           }`}
                         />
                       </div>
+                      <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#5D635F]">
+                        {passwordEval.label}
+                      </span>
+                    </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-[#5D635F]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full transition-colors ${
-                              passwordEval.hasMinLength ? "bg-[#203B35]" : "bg-[#5D635F]/35"
-                            }`}
-                          />
-                          <span className={passwordEval.hasMinLength ? "text-[#203B35]" : ""}>
-                            6+ characters
-                          </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full transition-colors ${
-                              passwordEval.hasNumberOrSymbol ? "bg-[#203B35]" : "bg-[#5D635F]/35"
-                            }`}
-                          />
-                          <span className={passwordEval.hasNumberOrSymbol ? "text-[#203B35]" : ""}>
-                            Number or symbol
-                          </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full transition-colors ${
-                              passwordEval.hasMixedCase ? "bg-[#203B35]" : "bg-[#5D635F]/35"
-                            }`}
-                          />
-                          <span className={passwordEval.hasMixedCase ? "text-[#203B35]" : ""}>
-                            Mixed case
-                          </span>
-                        </span>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#5D635F]">
+                      <span className={`inline-flex items-center gap-1 ${passwordEval.hasMinLength ? "text-[#203B35]" : ""}`}>
+                        <Check className={`h-3 w-3 ${passwordEval.hasMinLength ? "text-[#203B35]" : "opacity-30"}`} />
+                        6+ chars
+                      </span>
+                      <span className={`inline-flex items-center gap-1 ${passwordEval.hasNumberOrSymbol ? "text-[#203B35]" : ""}`}>
+                        <Check className={`h-3 w-3 ${passwordEval.hasNumberOrSymbol ? "text-[#203B35]" : "opacity-30"}`} />
+                        Number or symbol
+                      </span>
+                      <span className={`inline-flex items-center gap-1 ${passwordEval.hasMixedCase ? "text-[#203B35]" : ""}`}>
+                        <Check className={`h-3 w-3 ${passwordEval.hasMixedCase ? "text-[#203B35]" : "opacity-30"}`} />
+                        Upper & lowercase
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 4. Confirm Password */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor={confirmPasswordId}
-                    className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#203B35]"
-                  >
-                    Confirm Password
-                  </label>
-                  {passwordsMatch && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#203B35]">
-                      <Check className="h-3 w-3 text-[#4D6B59]" />
-                      Passwords match
-                    </span>
-                  )}
-                  {passwordsMismatch && !visibleErrors.confirmPassword && (
-                    <span className="text-[11px] font-medium text-[#9F311D]">
-                      Does not match
-                    </span>
-                  )}
-                </div>
-
+                <label
+                  htmlFor={confirmPasswordId}
+                  className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#203B35]"
+                >
+                  Confirm Password
+                </label>
                 <div className="relative">
                   <input
                     ref={confirmPasswordInputRef}
@@ -628,9 +660,12 @@ export function SignupForm() {
                     type={showConfirmPassword ? "text" : "password"}
                     required
                     autoComplete="new-password"
-                    placeholder="Confirm your password"
+                    placeholder="Re-enter your password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (serverError) setServerError(null);
+                    }}
                     onBlur={() => markTouched("confirmPassword")}
                     disabled={isLoading}
                     aria-invalid={Boolean(visibleErrors.confirmPassword || passwordsMismatch)}
@@ -749,18 +784,6 @@ export function SignupForm() {
                     Sign in
                   </Link>
                 </p>
-
-                {process.env.NODE_ENV !== "production" && (
-                  <div className="pt-3.5 mt-3 border-t border-[#203B35]/10">
-                    <Link
-                      href="/dashboard"
-                      className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#5D635F] hover:text-[#203B35] transition-colors"
-                    >
-                      <span>Development Preview: Skip to Dashboard</span>
-                      <ArrowRight className="h-3 w-3 text-[#9DB5A5]" />
-                    </Link>
-                  </div>
-                )}
               </div>
             </form>
           </div>
