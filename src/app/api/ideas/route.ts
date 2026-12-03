@@ -50,10 +50,13 @@ export async function GET(req: NextRequest) {
         where.status = statusParam;
       }
     } else {
-      // General discovery:
-      // Draft Ideas must NEVER appear in public discovery.
-      // If status filter is passed, make sure it is not Draft (unless user owns it, but this is public discovery).
-      if (statusParam && statusParam !== IdeaStatus.Draft) {
+      // General discovery (DEC-018 / IDEA-009):
+      // Draft and Archived Ideas must NEVER appear in public discovery.
+      if (
+        statusParam &&
+        statusParam !== IdeaStatus.Draft &&
+        statusParam !== IdeaStatus.Archived
+      ) {
         where.status = statusParam;
       } else {
         // Default discovery strictly presents Recruiting Ideas as open public opportunities.

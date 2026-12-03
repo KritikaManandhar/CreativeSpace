@@ -106,17 +106,17 @@ export default async function IdeaDetailPage({ params, searchParams }: PageProps
     notFound();
   }
 
-  // Draft Ideas must remain private to their owner
-  if (!canUserViewIdea(idea, user?.id)) {
-    notFound();
-  }
-
   const isOwner = user?.id === idea.ownerId;
   const isParticipant =
     !!user &&
     idea.participants.some(
       (p) => p.userId === user.id && p.status === IdeaParticipantStatus.Active
     );
+
+  // Draft Ideas are private to owner; Archived Ideas are accessible only to owner and accepted collaborators (DEC-018)
+  if (!canUserViewIdea(idea, user?.id, isParticipant)) {
+    notFound();
+  }
   const isCollaborator = isOwner || isParticipant;
   const effectiveInitialViewMode = isCollaborator ? initialViewMode : ("opportunity" as const);
 

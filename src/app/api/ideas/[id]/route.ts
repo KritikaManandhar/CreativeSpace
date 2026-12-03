@@ -89,16 +89,22 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return apiError("NOT_FOUND", "Idea not found", 404);
     }
 
-    // Draft Ideas must remain private to their owner (IDEA requirement)
-    if (!canUserViewIdea(idea, user?.id)) {
-      return apiError("FORBIDDEN", "Draft ideas are private to the creator", 403);
-    }
-
     const isOwner = user?.id === idea.ownerId;
     const isParticipant =
       !!user &&
       idea.participants.some((p) => p.userId === user.id && p.status === IdeaParticipantStatus.Active);
     const isCollaborator = isOwner || isParticipant;
+
+    // Draft Ideas are private to owner; Archived Ideas are accessible only to owner and accepted collaborators (DEC-018)
+    if (!canUserViewIdea(idea, user?.id, isParticipant)) {
+      return apiError(
+        "FORBIDDEN",
+        idea.status === IdeaStatus.Draft
+          ? "Draft ideas are private to the creator"
+          : "Archived ideas are accessible only to the owner and accepted collaborators",
+        403
+      );
+    }
 
     // Fetch user-specific application/invitation states if logged in
     let userApplication: any = null;

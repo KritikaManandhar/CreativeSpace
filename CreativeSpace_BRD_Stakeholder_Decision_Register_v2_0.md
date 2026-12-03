@@ -265,15 +265,17 @@ A failed negotiation does not automatically cancel an otherwise valid booking re
 ### BOOK-013 — Booking Negotiation Requester Notification (Existing DEC-016)
 **Status: APPROVED**
 
-When a requester selects a time slot currently held during another active alternative-time negotiation, the requester must see an informational notice before submitting the booking request.
+When a requester selects a time slot currently held during another active alternative-time negotiation, an informational notice is displayed before request submission.
 
-The requester can still submit the request. It remains pending and cannot be confirmed while the slot is held by the active negotiation.
-
-The notice must update or disappear when the hold is released.
-
-Approved notice wording:
+Approved notice:
 
 "This time slot is temporarily reserved while another booking request is being negotiated. You can still submit your booking request, but it cannot be confirmed until the slot becomes available."
+
+Additional rules:
+- The requester may still submit the booking request.
+- The request remains pending while the conflicting negotiation hold is active.
+- The request cannot be confirmed while the slot is held.
+- The notice must update or disappear when the hold is released.
 
 Do not leave DEC-016 unresolved.
 
@@ -382,6 +384,26 @@ If an owner wants to create a Project based on an Idea, the owner must manually 
 
 Project collaboration requires its own invitations and acceptance workflow.
 
+### IDEA-009 — Public Visibility of Idea Lifecycle Statuses (Existing DEC-018)
+**Status: APPROVED**
+
+The public visibility of an Idea is determined by its lifecycle status as follows:
+
+| Idea Status | Visibility |
+|---|---|
+| Draft | Private; accessible only to the owner |
+| Recruiting | Publicly discoverable |
+| In Progress | Publicly discoverable |
+| Completed | Publicly viewable as a completed collaboration |
+| Archived | Not publicly discoverable; accessible to the owner and accepted collaborators |
+
+Additional rules:
+- Public Idea pages must never expose private messages, private contact details, restricted assets, or internal collaboration activity.
+- When an Archived Idea is reopened, its status becomes In Progress and it becomes publicly discoverable again.
+- All existing approved Idea lifecycle and reopening rules (IDEA-005, IDEA-006 / DEC-015, and IDEA-007 / DEC-019) are preserved.
+
+Do not leave DEC-018 unresolved.
+
 ## 3.4 Project Collaboration and Version Management
 
 ### PROJ-001 — Project Roles
@@ -454,16 +476,37 @@ Additional restrictions:
 
 Do not leave DEC-020 unresolved.
 
-### PROJ-005 — Entire Project Deletion
-**Status: APPROVED WITH A SEPARATE OPEN QUESTION**
+### PROJ-005 — Entire Project Deletion and Contributor History (Existing DEC-021)
+**Status: APPROVED**
 
 The Project Owner may delete the entire Project subject to applicable safeguards.
 
-However, the treatment of contributor attribution and contribution history after entire Project deletion remains unresolved under DEC-021.
+**Project visibility after deletion**
+- When the Project Owner deletes an entire Project, it is removed from public view and is no longer accessible as an active Project.
 
-Do not use the approved individual-item removal rule (DEC-020) to assume the outcome of entire Project deletion.
+**Contributor attribution**
+- A restricted, non-public record of contributor attribution is preserved after entire Project deletion.
+- Contributor attribution must not remain publicly visible through the deleted Project.
 
-Do not invent permanent deletion, anonymization, retention, or historical preservation rules for this unresolved matter.
+**Contribution history**
+- Relevant contribution and deletion records are preserved separately from active Project content.
+- Deleting an entire Project must not silently erase the record of who contributed to it.
+
+**Contributor assets and retention**
+- This decision does not establish automatic permanent retention or immediate permanent purging of contributor-uploaded assets.
+- Asset deletion and final purge behavior must follow a separately defined data-retention and deletion policy.
+
+**Retention duration**
+- Do not invent a fixed retention period.
+- Do not promise indefinite retention.
+- Specific retention durations and final purge rules remain subject to a separately approved policy.
+
+**Distinction from DEC-020**
+- DEC-021 governs entire Project deletion.
+- DEC-020 (PROJ-004) separately governs removal or unpublishing of individual contributor versions/assets from an active Project.
+- The two decisions must be kept distinct; neither is to be used to infer the other's outcome.
+
+Do not leave DEC-021 unresolved.
 
 ## 3.5 Messaging and Conversation Access
 
@@ -693,49 +736,9 @@ Internal pages may be harmonized with the existing design system, but this does 
 
 # 4. Open Stakeholder Decisions
 
-The following matters have not been finalized. They must remain explicitly unresolved until the stakeholder decides them.
+There are currently no open stakeholder decisions in this register.
 
-## OPEN-002 — DEC-018: Public Visibility Rules for Idea Lifecycle Statuses
-**Status: OPEN**
-
-The following visibility rules are confirmed:
-- Draft Ideas are private.
-- Recruiting Ideas are publicly discoverable.
-
-The visibility of the following statuses has not been finalized:
-- In Progress.
-- Completed.
-- Archived.
-
-The BRD must not present proposed visibility rules for these statuses as approved decisions.
-
-The following proposal has previously been discussed but has NOT been approved:
-
-- In Progress: publicly discoverable.
-- Completed: publicly viewable as completed collaboration.
-- Archived: not publicly discoverable, with access retained for the owner and accepted collaborators.
-
-This is a proposal only.
-
-The BRD may document the confirmed Draft and Recruiting visibility rules, while clearly identifying the remaining status visibility rules as open.
-
-Regardless of public visibility, public Idea pages must not expose private messages, private contact details, restricted assets, or internal collaboration activity.
-
-## OPEN-003 — DEC-021: Contributor History After Entire Project Deletion
-**Status: OPEN**
-
-The Project Owner may delete an entire Project subject to safeguards.
-
-However, the stakeholder has not finalized what happens to contributor attribution, contribution history, and related records when the entire Project is deleted.
-
-Do not assume:
-- All contributor history is permanently deleted.
-- All contributor history is retained indefinitely.
-- Contributor history is anonymized.
-- Contributor assets are permanently purged.
-- Contributor history is retained for a specific duration.
-
-This decision is distinct from DEC-020, which only approves the removal or unpublishing of individual versions/assets from an active Project.
+Any future matter that has not been finalized must be recorded here as OPEN and must remain explicitly unresolved until the stakeholder decides it.
 
 # 5. Deferred Decisions and Unfinalized Configurations
 
@@ -778,9 +781,10 @@ Antigravity must not introduce the following as approved CreativeSpace requireme
 19. A fixed 180-day automatic message deletion policy.
 20. Guaranteed promotion reach, ranking, impressions, engagement, or conversions.
 21. Unapproved promotional prices, durations, or packages.
-22. Unapproved public visibility rules for In Progress, Completed, and Archived Ideas.
-23. Unapproved historical deletion behavior following entire Project deletion.
-24. A landing page redesign that changes the existing approved visual identity.
+22. Idea public visibility rules that deviate from approved DEC-018, or exposure of private messages, private contact details, restricted assets, or internal collaboration activity on public Idea pages.
+23. Notification behavior for new booking requesters during active negotiation that deviates from approved BOOK-013 / DEC-016.
+24. Contributor history, retention, or purge behavior following entire Project deletion that deviates from approved DEC-021, including inventing a fixed retention period, promising indefinite retention, or establishing automatic permanent retention or immediate permanent purging of contributor-uploaded assets.
+25. A landing page redesign that changes the existing approved visual identity.
 
 # 7. Mandatory BRD Reconciliation Requirements
 
@@ -797,10 +801,10 @@ At minimum, update the existing decision register as follows:
 | DEC-015 — Reopening Completed/Archived Ideas | APPROVED |
 | DEC-016 — Booking negotiation requester notification | APPROVED |
 | DEC-017 — Bidirectional alternative-time negotiation | APPROVED |
-| DEC-018 — Idea lifecycle visibility | OPEN |
+| DEC-018 — Idea lifecycle visibility | APPROVED |
 | DEC-019 — In Progress to Recruiting transition | APPROVED |
 | DEC-020 — Owner removal of individual contributor versions/assets | APPROVED |
-| DEC-021 — Contributor history after entire Project deletion | OPEN |
+| DEC-021 — Contributor history after entire Project deletion | APPROVED |
 
 Do not renumber these existing decisions.
 
@@ -816,7 +820,6 @@ Review all relevant sections, including:
 - Negotiation timers.
 - Simultaneous slot holds.
 - New inbound requests during holds.
-- Requester informational notice during active negotiation holds (DEC-016).
 - Negotiation acceptance, decline, and timeout.
 - Booking and negotiation state diagrams.
 - Business Rules Repository.
@@ -825,7 +828,7 @@ Review all relevant sections, including:
 
 Ensure all sections express the same rules.
 
-Ensure DEC-016 is marked approved everywhere.
+Ensure DEC-016 (BOOK-013) is approved everywhere, with the approved notice and additional rules reflected consistently.
 
 The alternative-time negotiation diagram must show bidirectional counter-proposals, not merely a creator proposal followed by a client decision.
 
@@ -847,7 +850,7 @@ Review:
 
 Ensure DEC-015 and DEC-019 are approved everywhere.
 
-Ensure DEC-018 remains open only for the statuses that have not been decided.
+Ensure DEC-018 is approved everywhere, with the complete status visibility rules and additional rules recorded in IDEA-009 reflected consistently.
 
 ## 7.4 Reconcile Project and Version Sections
 
@@ -869,13 +872,15 @@ Review:
 
 Ensure DEC-020 is approved everywhere.
 
+Ensure DEC-021 is approved everywhere, with the complete rules recorded in PROJ-005 reflected consistently.
+
 Correct any rule that states that the Project Owner can never remove a contributor's individual work.
 
 The correct distinction is:
 - Contributors cannot modify or delete another contributor's work.
 - The Project Owner can remove/unpublish an individual item from the active Project with attribution and relevant history preserved.
-- Permanent historical erasure and entire Project deletion are separate matters.
-- DEC-021 remains open.
+- Permanent historical erasure of individual items and entire Project deletion are separate matters.
+- Entire Project deletion and contributor history are governed by approved DEC-021, which is kept distinct from DEC-020.
 
 ## 7.5 Reconcile Marketplace Sections
 
@@ -1045,8 +1050,8 @@ The revised BRD may be submitted for stakeholder approval only when:
 1. Every approved decision is accurately reflected.
 2. Every relevant BRD section has been reconciled.
 3. All affected diagrams and written workflows agree.
-4. DEC-015, DEC-016, DEC-017, DEC-019, and DEC-020 are approved throughout the document.
-5. DEC-018 and DEC-021 remain open with their unresolved questions clearly stated.
+4. DEC-015, DEC-016, DEC-017, DEC-018, DEC-019, DEC-020, and DEC-021 are approved throughout the document.
+5. No decisions remain OPEN in the register.
 6. Deferred decisions have not been invented or incorrectly finalized.
 7. No rejected assumptions have been introduced.
 8. The independent consistency audit has been completed.

@@ -3,8 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SendApplicationMessageSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { notifyIdeaUser } from "@/lib/ideas";
-import { NotificationType } from "@prisma/client";
+import { isMessagingReadOnly, notifyIdeaUser } from "@/lib/ideas";
+import { IdeaApplicationStatus, NotificationType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 

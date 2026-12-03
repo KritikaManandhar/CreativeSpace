@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { canUserViewIdea } from "@/lib/ideas";
+import { canUserAccessIdeaMessaging } from "@/lib/ideas";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +16,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const { id } = await params;
     const user = await getCurrentUser();
 
+    if (!user) {
+      return apiError("UNAUTHORIZED", "Authentication required", 401);
+    }
+
     const idea = await prisma.idea.findUnique({
       where: { id },
       select: { ownerId: true, status: true },
@@ -25,8 +29,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return apiError("NOT_FOUND", "Idea not found", 404);
     }
 
-    if (!canUserViewIdea(idea, user?.id)) {
-      return apiError("FORBIDDEN", "Draft ideas are private to the creator", 403);
+    // DEC-018 / IDEA-009: Public Idea pages must never expose internal collaboration activity.
+    const { canAccess } = await canUserAccessIdeaMessaging(id, user.id);
+    if (!canAccess) {
+      return apiError(
+        "FORBIDDEN",
+        "Internal collaboration activity is accessible only to the Idea owner and accepted collaborators",
+        403
+      );
     }
 
     const activityLogs = await prisma.ideaActivityLog.findMany({

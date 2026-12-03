@@ -43,15 +43,21 @@ export function isAllowedStatusTransition(
 }
 
 /**
- * Checks whether a user has read access to an Idea.
- * Draft Ideas are strictly private to the Idea Owner.
+ * Checks whether a user has read access to an Idea under DEC-018 / IDEA-009:
+ * - Draft: private; accessible only to the owner.
+ * - Archived: not publicly discoverable; accessible only to the owner and active accepted collaborators.
+ * - Recruiting, InProgress, Completed: publicly viewable.
  */
 export function canUserViewIdea(
   idea: { ownerId: string; status: IdeaStatus },
-  userId?: string | null
+  userId?: string | null,
+  isActiveParticipant = false
 ): boolean {
   if (idea.status === IdeaStatus.Draft) {
     return !!userId && idea.ownerId === userId;
+  }
+  if (idea.status === IdeaStatus.Archived) {
+    return !!userId && (idea.ownerId === userId || isActiveParticipant);
   }
   return true;
 }

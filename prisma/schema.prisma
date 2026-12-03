@@ -1,18 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
+// ==========================================
+// === CORE ACCOUNT & PLATFORM ENUMS ========
+// ==========================================
+
+enum UserRole {
+  USER
+  ADMIN
 }
+
+// ==========================================
+// === PROJECT & COLLABORATION ENUMS ========
+// ==========================================
 
 enum ProjectStatus {
   Idea
   InProgress
   InReview
   Completed
+  Archived
 }
 
 enum Visibility {
@@ -21,10 +35,10 @@ enum Visibility {
   Public
 }
 
+// BR-PROJ-COLLAB-001 / PROJ-001: Strictly two roles (Owner, Collaborator)
 enum CollaboratorRole {
   Owner
   Collaborator
-  ClientReviewer
 }
 
 enum InvitationStatus {
@@ -37,88 +51,8 @@ enum InvitationStatus {
 enum VersionStatus {
   Draft
   Approved
+  Rejected
   Final
-  Rejected
-}
-
-enum NotificationType {
-  Invitation
-  InvitationAccepted
-  InvitationRejected
-  InvitationCancelled
-  CollaboratorRemoved
-  Comment
-  Approval
-  Rejection
-  ConnectionRequest
-  ConnectionAccepted
-  Reply
-  Like
-  Follow
-  // Booking Notifications
-  BookingRequested
-  BookingSelected
-  BookingConfirmed
-  BookingRejected
-  BookingAlternativeProposed
-  BookingAlternativeUpdated
-  BookingAlternativeAccepted
-  BookingAlternativeDeclined
-  BookingAlternativeExpired
-  BookingCancelledByClient
-  BookingCancelledByCreator
-  BookingCancelledMutual
-  BookingExpired
-  MutualCancellationRequested
-  MutualCancellationDeclined
-  MutualCancellationExpired
-  // Idea Notifications
-  IdeaApplicationReceived
-  IdeaApplicationAccepted
-  IdeaApplicationRejected
-  IdeaInvitationReceived
-  IdeaInvitationAccepted
-  IdeaInvitationDeclined
-  IdeaStatusChanged
-  IdeaNewMessage
-  // Post Notifications
-  PostLike
-  PostComment
-  PostCommentReply
-  PostFeedback
-  PostVersionAdded
-  PollVote
-}
-
-enum ActivityType {
-  ProjectPublished
-  VersionPublished
-  VersionFinalized
-  PortfolioPublished
-}
-
-enum ConnectionStatus {
-  Pending
-  Accepted
-  Rejected
-}
-
-enum SocialPrivacy {
-  Public
-  ConnectionsOnly
-  Private
-}
-
-enum ReportTargetType {
-  Project
-  User
-  Comment
-}
-
-enum ReportStatus {
-  Open
-  Resolved
-  Dismissed
 }
 
 enum UploadIntentStatus {
@@ -128,42 +62,122 @@ enum UploadIntentStatus {
   CleanedUp
 }
 
-enum UserRole {
-  USER
-  ADMIN
-  CREATOR
-  VIEWER
+enum UploadContextType {
+  Project
+  Idea
+  Post
+  Service
+  Product
+  Profile
 }
 
-// === NEW BOOKING ENUMS (7) ===
+enum UploadMediaRole {
+  Asset
+  Cover
+  Supporting
+  Attachment
+  Avatar
+  Banner
+}
+
+enum IdeaMediaKind {
+  Cover
+  Supporting
+}
+
+enum VerificationTokenPurpose {
+  EmailVerification
+  PasswordReset
+}
+
+enum ActivityType {
+  ProjectPublished
+  VersionPublished
+  VersionFinalized
+  PortfolioPublished
+}
+
+// ==========================================
+// === NOTIFICATION ENUMS ===================
+// ==========================================
+
+enum NotificationType {
+  Invitation
+  Comment
+  Approval
+  Rejection
+  Reply
+  Like
+  InvitationAccepted
+  InvitationRejected
+  InvitationCancelled
+  CollaboratorRemoved
+  Follow
+  BookingRequested
+  BookingSelected
+  BookingSelectionReminder
+  BookingConfirmed
+  BookingRejected
+  BookingAlternativeProposed
+  BookingAlternativeUpdated
+  BookingAlternativeAccepted
+  BookingAlternativeDeclined
+  BookingAlternativeExpired
+  BookingCancelledByClient
+  BookingCancelledByCreator
+  IdeaApplicationReceived
+  IdeaApplicationAccepted
+  IdeaApplicationRejected
+  IdeaInvitationReceived
+  IdeaInvitationAccepted
+  IdeaInvitationDeclined
+  IdeaStatusChanged
+  IdeaNewMessage
+  PostLike
+  PostComment
+  PostCommentReply
+  PostFeedback
+  PostVersionAdded
+  PollVote
+  MarketplaceInquiryReceived
+  PromotionActivated
+  PromotionExpired
+  ModerationAction
+}
+
+// ==========================================
+// === BOOKING MODULE ENUMS =================
+// ==========================================
+
+// BOOK-012 & CL-001:
+// - Negotiation states/outcomes (Proposed, Declined, Expired) are NOT BookingStatus values.
+// - No automatic booking request expiry status exists (BR-BOOK-004).
+// - Mutual-cancellation and Completed statuses are excluded as unapproved per CL-001.
 enum BookingStatus {
   PendingReview
   Selected
-  AlternativeProposed
   Confirmed
   DeclinedByCreator
-  DeclinedAlternativeByClient
-  Expired_RequestUnanswered
-  Expired_AlternativeUnanswered
   CancelledByClient
   CancelledByCreator
-  Cancelled_MutualAgreement
-  Completed
 }
 
+// BOOK-012 & CL-001: Separate negotiation process status.
+// "Pending" is provisional pending CL-001 confirmation; initiator/responder tracked via proposalActor / pendingResponseFrom.
 enum BookingProposalStatus {
   None
-  Proposed
-  ProposedByCreator
-  ProposedByClient
+  Pending
   Accepted
   Declined
   Expired
   Superseded
 }
 
+// BOOK-008 & DEC-016:
+// - Ordinary PendingReview / Selected booking requests MUST NOT create rows in booking_slot_reservations.
+// - Only active negotiation holds (NegotiationOriginalSlot = S1, TentativeAlternative = S2) and ConfirmedSlot create rows.
 enum SlotReservationType {
-  PrimaryRequest
+  NegotiationOriginalSlot
   ConfirmedSlot
   TentativeAlternative
 }
@@ -185,7 +199,6 @@ enum BookingActor {
   Creator
   System
   Admin
-  Mutual
 }
 
 enum DayOfWeek {
@@ -198,12 +211,15 @@ enum DayOfWeek {
   Sunday
 }
 
+// ==========================================
+// === POST MODULE ENUMS ====================
+// ==========================================
+
 enum PostType {
   WorkInProgress
   WorkShowcase
   BehindTheScenes
-  ProjectUpdate
-  CollaborationCall
+  CreativeAnnouncement
   CreativeDiscussion
 }
 
@@ -216,90 +232,277 @@ enum PostStatus {
 enum PostVisibility {
   Public
   FollowersOnly
-  CollaboratorsOnly
   Private
 }
 
+// ==========================================
+// === IDEA MODULE ENUMS ====================
+// ==========================================
+
+// BR-IDEA-004 / IDEA-005 / DEC-018: Exactly 5 lifecycle statuses
+enum IdeaStatus {
+  Draft
+  Recruiting
+  InProgress
+  Completed
+  Archived
+}
+
+enum IdeaApplicationStatus {
+  Pending
+  Accepted
+  Rejected
+  Withdrawn
+}
+
+enum IdeaInvitationStatus {
+  Pending
+  Accepted
+  Declined
+  Withdrawn
+}
+
+enum IdeaJoinSource {
+  Application
+  Invitation
+}
+
+enum IdeaParticipantStatus {
+  Active
+  Left
+  Removed
+}
+
+enum IdeaActivityAction {
+  IdeaCreated
+  IdeaPublished
+  IdeaStatusChanged
+  RoleAdded
+  RoleUpdated
+  RoleRemoved
+  ApplicationSubmitted
+  ApplicationAccepted
+  ApplicationRejected
+  ApplicationWithdrawn
+  InvitationSent
+  InvitationAccepted
+  InvitationDeclined
+  InvitationWithdrawn
+  ParticipantJoined
+  ParticipantLeft
+}
+
+// ==========================================
+// === PROMOTIONS & KHALTI ENUMS ============
+// ==========================================
+
+// BR-PROM-002: Exactly 4 eligible content types
+enum PromotionTargetType {
+  Project
+  Post
+  Service
+  Product
+}
+
+enum PromotionStatus {
+  PendingPayment
+  Active
+  Expired
+  CancelledByAdmin
+  ModerationPaused
+}
+
+enum KhaltiPaymentStatus {
+  Initiated
+  Pending
+  Completed
+  Failed
+  Expired
+  Cancelled
+}
+
+// ==========================================
+// === MODERATION & REPORTING ENUMS =========
+// ==========================================
+
+// BR-MOD-001 & BR-MOD-003: Expanded target types including read-only conversation reporting
+enum ReportTargetType {
+  Project
+  Version
+  Comment
+  Post
+  PostComment
+  Idea
+  Service
+  Product
+  MarketplaceInquiry
+  User
+  BookingMessage
+  BookingConversation
+  IdeaMessage
+  IdeaConversation
+}
+
+enum ReportCategory {
+  CopyrightInfringement
+  Harassment
+  ExplicitOrProhibited
+  FraudulentListing
+  Spam
+  Impersonation
+  TermsViolation
+  Other
+}
+
+enum ReportStatus {
+  Open
+  InReview
+  Resolved
+  Dismissed
+}
+
+// ==========================================
+// === CORE USER & AUTH MODELS ==============
+// ==========================================
+
 model User {
-  id            String        @id @default(uuid())
-  email         String        @unique
-  passwordHash  String?
-  username      String        @unique
-  displayName   String
-  bio           String?
-  avatarUrl     String?
-  disciplines   Json          @default("[]")
-  socialLinks   Json?
-  socialPrivacy SocialPrivacy @default(Public)
-  role          UserRole      @default(USER)
-  timezone      String        @default("UTC")
-  isAdmin       Boolean       @default(false)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id               String    @id @default(uuid())
+  email            String    @unique
+  emailVerified    DateTime? @db.Timestamptz(3)
+  passwordHash     String?
+  username         String    @unique
+  displayName      String
+  bio              String?
+  avatarUrl        String?
+  bannerUrl        String?
+  disciplines      Json      @default("[]")
+  socialLinks      Json? // CONTENT-002 / BR-AUTH-003: Publicly visible external URLs; never gated
+  timezone         String    @default("UTC")
+  role             UserRole  @default(USER)
+  isSuspended      Boolean   @default(false)
+  suspendedAt      DateTime? @db.Timestamptz(3)
+  suspensionReason String?
+  deletedAt        DateTime? @db.Timestamptz(3)
+  tokenVersion     Int       @default(0)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
 
-  createdProjects     Project[]             @relation("ProjectCreator")
-  collaborations      ProjectCollaborator[] @relation("CollaborationMember")
-  sentInvitations     ProjectCollaborator[] @relation("CollaborationInviter")
-  assets              Asset[]
-  uploadIntents       UploadIntent[]
-  versions            Version[]
-  comments            Comment[]
-  portfolio           Portfolio?
-  following           Follow[]              @relation("UserFollower")
-  followers           Follow[]              @relation("UserFollowing")
-  sentConnections     Connection[]          @relation("ConnectionRequester")
-  receivedConnections Connection[]          @relation("ConnectionReceiver")
-  likes               Like[]
-  commentLikes        CommentLike[]
-  notifications       Notification[]        @relation("NotificationRecipient")
-  actedNotifications  Notification[]        @relation("NotificationActor")
-  activities          Activity[]
-  reports             Report[]
+  // Auth & Security
+  verificationTokens VerificationToken[]
 
-  // Booking Module Relations
-  creatorServices           CreatorService[]
+  // Projects & Collaboration
+  projects                     Project[]                   @relation("ProjectOwner")
+  deletedProjects              Project[]                   @relation("ProjectDeletedBy")
+  collaborations               ProjectCollaborator[]       @relation("CollaborationMember")
+  sentInvitations              ProjectCollaborator[]       @relation("CollaborationInviter")
+  assets                       Asset[]                     @relation("AssetUploader")
+  removedAssets                Asset[]                     @relation("AssetRemovedBy")
+  uploadIntents                UploadIntent[]
+  versions                     Version[]                   @relation("VersionAuthor")
+  removedVersions              Version[]                   @relation("VersionRemovedBy")
+  comments                     Comment[]
+  commentLikes                 CommentLike[]
+  portfolio                    Portfolio?
+  likes                        Like[]
+  followers                    Follow[]                    @relation("UserFollowing")
+  following                    Follow[]                    @relation("UserFollower")
+  activities                   Activity[]
+  projectDeletions             ProjectDeletionRecord[]     @relation("ProjectDeletionActor")
+  archivedProjectContributions ProjectContributionRecord[] @relation("ArchivedContributionAuthor")
+  removedArchivedContributions ProjectContributionRecord[] @relation("ArchivedContributionRemover")
+
+  // Notifications & Moderation
+  notifications   Notification[] @relation("NotificationRecipient")
+  actedEvents     Notification[] @relation("NotificationActor")
+  reportsFiled    Report[]       @relation("ReportReporter")
+  reportsReviewed Report[]       @relation("ReportReviewer")
+  auditLogs       AuditLog[]     @relation("AuditActor")
+
+  // Services & Bookings
+  services                  CreatorService[]
   availabilityTemplates     CreatorAvailabilityTemplate[]
   dateOverrides             CreatorDateOverride[]
-  bookingsAsCreator         Booking[]                     @relation("CreatorBookings")
-  bookingsAsClient          Booking[]                     @relation("ClientBookings")
+  creatorBookings           Booking[]                     @relation("CreatorBookings")
+  clientBookings            Booking[]                     @relation("ClientBookings")
   slotReservations          BookingSlotReservation[]
-  authoredBookingHistory    BookingHistory[]
-  bookingMessages           BookingMessage[]              @relation("BookingMessageSender")
+  bookingHistory            BookingHistory[]
   bookingNegotiationEntries BookingNegotiationEntry[]     @relation("BookingNegotiationActor")
+  bookingMessages           BookingMessage[]              @relation("BookingMessageSender")
 
-  // Idea Module Relations
-  createdIdeas            Idea[]            @relation("IdeaOwner")
-  ideaApplications        IdeaApplication[] @relation("IdeaApplicant")
-  sentIdeaInvitations     IdeaInvitation[]  @relation("IdeaInviter")
-  receivedIdeaInvitations IdeaInvitation[]  @relation("IdeaInvitee")
-  ideaParticipations      IdeaParticipant[] @relation("IdeaParticipantUser")
-  ideaMessages            IdeaMessage[]     @relation("IdeaMessageSender")
-  ideaActivities          IdeaActivityLog[]             @relation("IdeaActivityActor")
-  ideaProposals           IdeaCompensationProposal[]    @relation("IdeaProposalUser")
-  ideaAppMessages         IdeaApplicationMessage[]      @relation("IdeaAppMessageSender")
-  // Post Module Relations
-  createdPosts           Post[]                        @relation("PostCreator")
-  postComments           PostComment[]                 @relation("UserPostComments")
-  postCommentLikes       PostCommentLike[]             @relation("UserPostCommentLikes")
-  postLikes              PostLike[]                    @relation("UserPostLikes")
-  postBookmarks          PostBookmark[]                @relation("UserPostBookmarks")
-  postPollVotes          PostPollVote[]                @relation("UserPostPollVotes")
+  // Ideas
+  ownedIdeas          Idea[]            @relation("IdeaOwner")
+  ideaMedia           IdeaMedia[]       @relation("IdeaMediaUploader")
+  ideaApplications    IdeaApplication[] @relation("IdeaApplicant")
+  sentIdeaInvites     IdeaInvitation[]  @relation("IdeaInviter")
+  receivedIdeaInvites IdeaInvitation[]  @relation("IdeaInvitee")
+  ideaParticipations  IdeaParticipant[] @relation("IdeaParticipantUser")
+  ideaMessages        IdeaMessage[]     @relation("IdeaMessageSender")
+  ideaActivityLogs    IdeaActivityLog[] @relation("IdeaActivityActor")
 
+  // Posts
+  posts            Post[]            @relation("PostCreator")
+  postComments     PostComment[]     @relation("UserPostComments")
+  postCommentLikes PostCommentLike[] @relation("UserPostCommentLikes")
+  postLikes        PostLike[]        @relation("UserPostLikes")
+  postBookmarks    PostBookmark[]    @relation("UserPostBookmarks")
+  postPollVotes    PostPollVote[]    @relation("UserPostPollVotes")
+
+  // Marketplace & Promotions
+  marketplaceProducts MarketplaceProduct[] @relation("SellerProducts")
+  sellerInquiries     MarketplaceInquiry[] @relation("SellerInquiries")
+  buyerInquiries      MarketplaceInquiry[] @relation("BuyerInquiries")
+  promotions          Promotion[]          @relation("PromotionCreator")
+  khaltiPayments      KhaltiPayment[]      @relation("KhaltiPayer")
+
+  @@index([isSuspended])
+  @@index([deletedAt])
   @@map("users")
 }
 
+model VerificationToken {
+  id         String                   @id @default(uuid())
+  userId     String?
+  user       User?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  identifier String
+  token      String                   @unique
+  purpose    VerificationTokenPurpose @default(EmailVerification)
+  expires    DateTime                 @db.Timestamptz(3)
+  usedAt     DateTime?                @db.Timestamptz(3)
+  revokedAt  DateTime?                @db.Timestamptz(3)
+  createdAt  DateTime                 @default(now()) @db.Timestamptz(3)
+
+  @@unique([identifier, token])
+  @@index([userId, purpose])
+  @@index([identifier, purpose])
+  @@index([expires])
+  @@map("verification_tokens")
+}
+
+// ==========================================
+// === PROJECTS, VERSIONS & ASSETS ==========
+// ==========================================
+
 model Project {
-  id          String        @id @default(uuid())
-  creatorId   String
-  creator     User          @relation("ProjectCreator", fields: [creatorId], references: [id], onDelete: Restrict)
-  title       String
-  description String?
-  category    String
-  status      ProjectStatus @default(Idea)
-  visibility  Visibility    @default(Private)
-  metadata    Json          @default("{}")
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id                String        @id @default(uuid())
+  creatorId         String
+  creator           User          @relation("ProjectOwner", fields: [creatorId], references: [id], onDelete: Restrict)
+  title             String
+  description       String?
+  category          String
+  coverUrl          String?
+  status            ProjectStatus @default(Idea)
+  visibility        Visibility    @default(Private)
+  metadata          Json          @default("{}")
+  isModeratedHidden Boolean       @default(false)
+  moderatedAt       DateTime?     @db.Timestamptz(3)
+  moderationReason  String?
+  archivedAt        DateTime?     @db.Timestamptz(3)
+  // DEC-021: Soft-deletion removes active/public access while separate deletion/contribution records preserve attribution
+  deletedAt         DateTime?     @db.Timestamptz(3)
+  deletedById       String?
+  deletedBy         User?         @relation("ProjectDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
   collaborators     ProjectCollaborator[]
   assets            Asset[]
@@ -309,87 +512,136 @@ model Project {
   portfolioProjects PortfolioProject[]
   likes             Like[]
   projectTags       ProjectTag[]
-  posts             Post[]
   notifications     Notification[]
   activities        Activity[]
+  promotions        Promotion[]
+  deletionRecords   ProjectDeletionRecord[]
 
+  @@unique([id, creatorId])
   @@index([creatorId])
+  @@index([deletedById])
   @@index([category])
   @@index([visibility])
+  @@index([status])
+  @@index([deletedAt, isModeratedHidden])
   @@map("projects")
 }
 
 model ProjectCollaborator {
   id          String           @id @default(uuid())
   projectId   String
-  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
   userId      String
-  user        User             @relation("CollaborationMember", fields: [userId], references: [id], onDelete: Cascade)
+  user        User             @relation("CollaborationMember", fields: [userId], references: [id], onDelete: Restrict)
   invitedById String?
   invitedBy   User?            @relation("CollaborationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
   role        CollaboratorRole
   status      InvitationStatus @default(Pending)
-  invitedAt   DateTime         @default(now())
-  acceptedAt  DateTime?
-  rejectedAt  DateTime?
-  cancelledAt DateTime?
+  invitedAt   DateTime         @default(now()) @db.Timestamptz(3)
+  acceptedAt  DateTime?        @db.Timestamptz(3)
+  rejectedAt  DateTime?        @db.Timestamptz(3)
+  cancelledAt DateTime?        @db.Timestamptz(3)
 
   @@unique([projectId, userId])
   @@index([userId])
+  @@index([invitedById])
   @@index([userId, status])
   @@index([projectId, status])
   @@map("project_collaborators")
 }
 
 model Asset {
-  id            String   @id @default(uuid())
-  projectId     String
-  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  uploaderId    String
-  uploader      User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
-  versionId     String?
-  version       Version? @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  fileName      String
-  mimeType      String
-  fileSize      Int
-  storagePath   String   @unique
-  thumbnailPath String?
-  createdAt     DateTime @default(now())
+  id                    String    @id @default(uuid())
+  projectId             String
+  project               Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  uploaderId            String
+  uploader              User      @relation("AssetUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+  versionId             String?
+  version               Version?  @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  fileName              String
+  mimeType              String
+  fileSize              Int
+  storagePath           String    @unique
+  thumbnailPath         String?
+  // DEC-020 / PROJ-004: Owner removal from active view preserves original attribution & metadata
+  removedFromActiveAt   DateTime? @db.Timestamptz(3)
+  removedFromActiveById String?
+  removedFromActiveBy   User?     @relation("AssetRemovedBy", fields: [removedFromActiveById], references: [id], onDelete: SetNull)
+  removalReason         String?
+  isModeratedHidden     Boolean   @default(false)
+  moderatedAt           DateTime? @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([projectId])
+  @@index([uploaderId])
+  @@index([removedFromActiveById])
   @@index([versionId])
+  @@index([projectId, removedFromActiveAt])
   @@map("assets")
 }
 
+// UploadIntent enforces typed target foreign keys and composite owner checks for single-owner
+// entities (Idea, Post, Service, Product) rather than relying on an unconstrained targetId.
+// Project allows Owner + accepted ProjectCollaborator uploads (verified via RBAC + storagePath + HMAC token).
+// Profile targets uploaderId directly under profiles/<uploaderId>/.
 model UploadIntent {
-  id          String             @id @default(uuid())
-  projectId   String
-  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id          String              @id @default(uuid())
+  contextType UploadContextType   @default(Project)
+  mediaRole   UploadMediaRole?
+  projectId   String?
+  project     Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  ideaId      String?
+  idea        Idea?               @relation("IdeaUploadIntents", fields: [ideaId, uploaderId], references: [id, ownerId], onDelete: Restrict)
+  postId      String?
+  post        Post?               @relation("PostUploadIntents", fields: [postId, uploaderId], references: [id, creatorId], onDelete: Restrict)
+  serviceId   String?
+  service     CreatorService?     @relation("ServiceUploadIntents", fields: [serviceId, uploaderId], references: [id, creatorId], onDelete: Restrict)
+  productId   String?
+  product     MarketplaceProduct? @relation("ProductUploadIntents", fields: [productId, uploaderId], references: [id, sellerId], onDelete: Restrict)
   uploaderId  String
-  uploader    User               @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
-  storagePath String             @unique
+  uploader    User                @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  storagePath String              @unique
   mimeType    String
   fileSize    Int
-  status      UploadIntentStatus @default(Pending)
-  expiresAt   DateTime
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  status      UploadIntentStatus  @default(Pending)
+  expiresAt   DateTime            @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+
+  ideaMedia IdeaMedia?
 
   @@index([projectId, status])
-  @@index([uploaderId, status])
+  @@index([ideaId, status])
+  @@index([ideaId, uploaderId])
+  @@index([postId, status])
+  @@index([postId, uploaderId])
+  @@index([serviceId, status])
+  @@index([serviceId, uploaderId])
+  @@index([productId, status])
+  @@index([productId, uploaderId])
+  @@index([uploaderId, contextType, status])
   @@index([status, expiresAt])
   @@map("upload_intents")
 }
 
 model Version {
-  id            String        @id @default(uuid())
-  projectId     String
-  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  versionNumber Int
-  createdById   String
-  createdBy     User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  status        VersionStatus @default(Draft)
-  createdAt     DateTime      @default(now())
+  id                    String        @id @default(uuid())
+  projectId             String
+  project               Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  versionNumber         Int
+  label                 String?
+  changelog             String?       @db.Text
+  createdById           String
+  createdBy             User          @relation("VersionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  status                VersionStatus @default(Draft)
+  // DEC-020 / PROJ-004: Owner removal from active view preserves original attribution & audit trail
+  removedFromActiveAt   DateTime?     @db.Timestamptz(3)
+  removedFromActiveById String?
+  removedFromActiveBy   User?         @relation("VersionRemovedBy", fields: [removedFromActiveById], references: [id], onDelete: SetNull)
+  removalReason         String?
+  isModeratedHidden     Boolean       @default(false)
+  moderatedAt           DateTime?     @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @db.Timestamptz(3)
 
   assets        Asset[]
   comments      Comment[]
@@ -397,28 +649,94 @@ model Version {
   activities    Activity[]
 
   @@unique([projectId, versionNumber])
+  @@index([createdById])
+  @@index([removedFromActiveById])
+  @@index([projectId, removedFromActiveAt])
   @@map("versions")
 }
 
+// DEC-021 / PROJ-005 + CL-003 + CL-004:
+// Restricted non-public archive records created upon entire Project deletion.
+// Access permissions (CL-003) and retention/purge schedule (CL-004) are policy-governed, not hardcoded.
+model ProjectDeletionRecord {
+  id                    String   @id @default(uuid())
+  projectId             String?
+  project               Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  originalProjectUuid   String
+  originalOwnerId       String
+  deletedById           String?
+  deletedBy             User?    @relation("ProjectDeletionActor", fields: [deletedById], references: [id], onDelete: SetNull)
+  projectTitle          String
+  projectCategory       String
+  retentionPolicyStatus String   @default("PendingPolicy") // CL-004: Governance placeholder until retention policy is defined
+  notes                 String?  @db.Text
+  deletedAt             DateTime @default(now()) @db.Timestamptz(3)
+
+  contributions ProjectContributionRecord[]
+
+  @@index([projectId])
+  @@index([deletedById])
+  @@index([originalProjectUuid])
+  @@index([originalOwnerId])
+  @@index([deletedAt])
+  @@map("project_deletion_records")
+}
+
+model ProjectContributionRecord {
+  id                     String                @id @default(uuid())
+  deletionRecordId       String
+  deletionRecord         ProjectDeletionRecord @relation(fields: [deletionRecordId], references: [id], onDelete: Restrict)
+  originalProjectUuid    String
+  contributorId          String?
+  contributor            User?                 @relation("ArchivedContributionAuthor", fields: [contributorId], references: [id], onDelete: SetNull)
+  contributorUsername    String
+  contributorDisplayName String
+  role                   CollaboratorRole
+  versionId              String?
+  versionNumber          Int?
+  versionLabel           String?
+  versionStatus          VersionStatus?
+  changelog              String?               @db.Text
+  assetId                String?
+  assetFileName          String?
+  assetStoragePath       String?
+  contributedAt          DateTime              @db.Timestamptz(3)
+  wasRemovedFromActive   Boolean               @default(false)
+  removedFromActiveAt    DateTime?             @db.Timestamptz(3)
+  removedFromActiveById  String?
+  removedFromActiveBy    User?                 @relation("ArchivedContributionRemover", fields: [removedFromActiveById], references: [id], onDelete: SetNull)
+  assetRetentionState    String                @default("PendingPolicy") // CL-004: Governance placeholder pending retention/purge policy approval
+  createdAt              DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([deletionRecordId])
+  @@index([originalProjectUuid])
+  @@index([contributorId])
+  @@index([removedFromActiveById])
+  @@map("project_contribution_records")
+}
+
 model Comment {
-  id        String    @id @default(uuid())
-  projectId String
-  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  versionId String?
-  version   Version?  @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  authorId  String
-  author    User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  parentId  String?
-  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
-  replies   Comment[] @relation("CommentReplies")
-  content   String
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @default(now()) @updatedAt
+  id                String    @id @default(uuid())
+  projectId         String
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  versionId         String?
+  version           Version?  @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  authorId          String
+  author            User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  parentId          String?
+  parent            Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Restrict)
+  replies           Comment[] @relation("CommentReplies")
+  content           String
+  isModeratedHidden Boolean   @default(false)
+  moderatedAt       DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
 
   likes         CommentLike[]
   notifications Notification[]
 
   @@index([projectId])
+  @@index([authorId])
   @@index([versionId])
   @@index([parentId])
   @@index([projectId, versionId, parentId])
@@ -431,7 +749,7 @@ model CommentLike {
   comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([userId, commentId])
   @@index([commentId])
@@ -444,8 +762,8 @@ model Portfolio {
   userId     String   @unique
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   customSlug String?  @unique
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
   portfolioProjects PortfolioProject[]
 
@@ -462,6 +780,7 @@ model PortfolioProject {
   displayOrder Int       @default(0)
 
   @@unique([portfolioId, projectId])
+  @@index([projectId])
   @@map("portfolio_projects")
 }
 
@@ -471,7 +790,7 @@ model Follow {
   follower    User     @relation("UserFollower", fields: [followerId], references: [id], onDelete: Cascade)
   followingId String
   following   User     @relation("UserFollowing", fields: [followingId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([followerId, followingId])
   @@index([followingId, createdAt])
@@ -489,7 +808,7 @@ model Activity {
   versionId String?
   version   Version?     @relation(fields: [versionId], references: [id], onDelete: Cascade)
   dedupKey  String       @unique
-  createdAt DateTime     @default(now())
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([createdAt, id])
   @@index([actorId, createdAt, id])
@@ -498,36 +817,16 @@ model Activity {
   @@map("activities")
 }
 
-model Connection {
-  id          String           @id @default(uuid())
-  requesterId String
-  requester   User             @relation("ConnectionRequester", fields: [requesterId], references: [id], onDelete: Cascade)
-  receiverId  String
-  receiver    User             @relation("ConnectionReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
-  pairKey     String           @unique
-  status      ConnectionStatus @default(Pending)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-  acceptedAt  DateTime?
-  rejectedAt  DateTime?
-
-  notifications Notification[]
-
-  @@index([receiverId, status])
-  @@index([requesterId, status])
-  @@index([status])
-  @@map("connections")
-}
-
 model Like {
   id        String   @id @default(uuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   projectId String
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([userId, projectId])
+  @@index([projectId])
   @@map("likes")
 }
 
@@ -548,106 +847,171 @@ model ProjectTag {
   tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, tagId])
+  @@index([tagId])
   @@map("project_tags")
 }
 
 model Category {
   id        String   @id @default(uuid())
   name      String   @unique
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@map("categories")
 }
 
+// ==========================================
+// === NOTIFICATIONS & MODERATION ===========
+// ==========================================
+
 model Notification {
-  id                  String           @id @default(uuid())
-  userId              String
-  user                User             @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
-  type                NotificationType
-  relatedProjectId    String?
-  relatedProject      Project?         @relation(fields: [relatedProjectId], references: [id], onDelete: Cascade)
-  relatedUserId       String?
-  relatedUser         User?            @relation("NotificationActor", fields: [relatedUserId], references: [id], onDelete: SetNull)
-  relatedConnectionId String?
-  relatedConnection   Connection?      @relation(fields: [relatedConnectionId], references: [id], onDelete: Cascade)
-  relatedVersionId    String?
-  relatedVersion      Version?         @relation(fields: [relatedVersionId], references: [id], onDelete: SetNull)
-  relatedCommentId    String?
-  relatedComment      Comment?         @relation(fields: [relatedCommentId], references: [id], onDelete: SetNull)
-  relatedBookingId    String?
-  relatedBooking      Booking?         @relation(fields: [relatedBookingId], references: [id], onDelete: Cascade)
-  outboxEventId       String?
-  outboxEvent         BookingOutbox?   @relation(fields: [outboxEventId], references: [id], onDelete: SetNull)
-  relatedIdeaId       String?
-  relatedIdea         Idea?            @relation(fields: [relatedIdeaId], references: [id], onDelete: Cascade)
-  relatedPostId       String?
-  relatedPost         Post?            @relation(fields: [relatedPostId], references: [id], onDelete: Cascade)
-  isRead              Boolean          @default(false)
-  createdAt           DateTime         @default(now())
+  id                          String              @id @default(uuid())
+  userId                      String
+  user                        User                @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  type                        NotificationType
+  relatedProjectId            String?
+  relatedProject              Project?            @relation(fields: [relatedProjectId], references: [id], onDelete: SetNull)
+  relatedUserId               String?
+  relatedUser                 User?               @relation("NotificationActor", fields: [relatedUserId], references: [id], onDelete: SetNull)
+  relatedVersionId            String?
+  relatedVersion              Version?            @relation(fields: [relatedVersionId], references: [id], onDelete: SetNull)
+  relatedCommentId            String?
+  relatedComment              Comment?            @relation(fields: [relatedCommentId], references: [id], onDelete: SetNull)
+  relatedBookingId            String?
+  relatedBooking              Booking?            @relation(fields: [relatedBookingId], references: [id], onDelete: SetNull)
+  outboxEventId               String?
+  outboxEvent                 BookingOutbox?      @relation(fields: [outboxEventId], references: [id], onDelete: SetNull)
+  relatedIdeaId               String?
+  relatedIdea                 Idea?               @relation(fields: [relatedIdeaId], references: [id], onDelete: SetNull)
+  relatedPostId               String?
+  relatedPost                 Post?               @relation(fields: [relatedPostId], references: [id], onDelete: SetNull)
+  relatedProductId            String?
+  relatedProduct              MarketplaceProduct? @relation(fields: [relatedProductId], references: [id], onDelete: SetNull)
+  relatedMarketplaceInquiryId String?
+  relatedMarketplaceInquiry   MarketplaceInquiry? @relation(fields: [relatedMarketplaceInquiryId], references: [id], onDelete: SetNull)
+  relatedPromotionId          String?
+  relatedPromotion            Promotion?          @relation(fields: [relatedPromotionId], references: [id], onDelete: SetNull)
+  relatedReportId             String?
+  relatedReport               Report?             @relation(fields: [relatedReportId], references: [id], onDelete: SetNull)
+  payload                     Json                @default("{}")
+  isRead                      Boolean             @default(false)
+  createdAt                   DateTime            @default(now()) @db.Timestamptz(3)
 
   @@unique([outboxEventId, userId])
   @@index([userId, isRead])
-  @@index([relatedConnectionId])
+  @@index([userId, createdAt])
+  @@index([relatedProjectId])
+  @@index([relatedUserId])
   @@index([relatedVersionId])
   @@index([relatedCommentId])
   @@index([relatedBookingId])
   @@index([outboxEventId])
   @@index([relatedIdeaId])
   @@index([relatedPostId])
+  @@index([relatedProductId])
+  @@index([relatedMarketplaceInquiryId])
+  @@index([relatedPromotionId])
+  @@index([relatedReportId])
   @@map("notifications")
 }
 
 model Report {
-  id         String           @id @default(uuid())
-  reporterId String
-  reporter   User             @relation(fields: [reporterId], references: [id], onDelete: Cascade)
-  targetType ReportTargetType
-  targetId   String
-  reason     String
-  status     ReportStatus     @default(Open)
-  createdAt  DateTime         @default(now())
+  id             String           @id @default(uuid())
+  reporterId     String
+  reporter       User             @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType     ReportTargetType
+  targetId       String
+  category       ReportCategory   @default(Other)
+  reason         String           @db.Text
+  status         ReportStatus     @default(Open)
+  reviewedById   String?
+  reviewedBy     User?            @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt     DateTime?        @db.Timestamptz(3)
+  actionTaken    String?
+  resolutionNote String?          @db.Text
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
 
+  auditLogs     AuditLog[]
+  notifications Notification[]
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@index([reviewedById])
   @@map("reports")
 }
 
+// Mandatory append-only audit log for:
+// - BR-MOD-002 admin moderation actions
+// - BR-MOD-003 / MSG-005 gated admin conversation inspection (requires relatedReportId or investigationRef + justification)
+// - DEC-020 / PROJ-004 owner removal of contributor version/asset
+// - DEC-021 / PROJ-005 entire project deletion
+model AuditLog {
+  id               String   @id @default(uuid())
+  actorId          String?
+  actor            User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole        String
+  action           String
+  targetType       String
+  targetId         String
+  relatedReportId  String?
+  relatedReport    Report?  @relation(fields: [relatedReportId], references: [id], onDelete: SetNull)
+  investigationRef String?
+  justification    String?  @db.Text
+  metadata         Json     @default("{}")
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId])
+  @@index([relatedReportId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
 // ==========================================
-// === NEW BOOKING MODULE MODELS (8) ========
+// === SERVICES & BOOKING MODULE MODELS =====
 // ==========================================
 
 model CreatorService {
-  id                 String   @id @default(uuid())
+  id                 String    @id @default(uuid())
   creatorId          String
-  creator            User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator            User      @relation(fields: [creatorId], references: [id], onDelete: Restrict)
   title              String
-  category           String   @default("General")
+  category           String    @default("General")
   shortDescription   String?
   description        String
   coverUrl           String?
   coverAlt           String?
-  pricingModel       String   @default("Fixed price")
+  pricingModel       String    @default("Fixed price")
   durationMinutes    Int
   estimatedDuration  String?
   priceInMinorUnits  BigInt
-  currency           String   @default("USD")
-  bufferMinutes      Int      @default(0)
-  minNoticeHours     Int      @default(24)
-  maxAdvanceDays     Int      @default(60)
-  availabilityStatus String   @default("Available")
+  currency           String    @default("NPR")
+  bufferMinutes      Int       @default(0)
+  minNoticeHours     Int       @default(24)
+  maxAdvanceDays     Int       @default(60)
+  availabilityStatus String    @default("Available")
   availabilityDetail String?
-  sessionFormat      String   @default("Remote / Async")
-  revisionsIncluded  String   @default("2 revisions included")
-  deliverables       Json     @default("[]")
-  availabilitySlots  Json     @default("[]")
-  isActive           Boolean  @default(true)
-  createdAt          DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  sessionFormat      String    @default("Remote / Async")
+  revisionsIncluded  String    @default("2 revisions included")
+  deliverables       Json      @default("[]")
+  isActive           Boolean   @default(true)
+  isModeratedHidden  Boolean   @default(false)
+  moderatedAt        DateTime? @db.Timestamptz(3)
+  moderationReason   String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
   bookings              Booking[]
   availabilityTemplates CreatorAvailabilityTemplate[]
   dateOverrides         CreatorDateOverride[]
+  promotions            Promotion[]
+  uploadIntents         UploadIntent[]                @relation("ServiceUploadIntents")
 
   @@unique([id, creatorId])
   @@index([creatorId, isActive])
+  @@index([category, isActive])
   @@map("creator_services")
 }
 
@@ -706,10 +1070,11 @@ model Booking {
   clientId  String
   client    User           @relation("ClientBookings", fields: [clientId], references: [id], onDelete: Restrict)
 
-  agreedPriceInMinorUnits BigInt
-  currency                String @default("USD")
-  durationMinutes         Int
-  bufferMinutes           Int    @default(0)
+  // Snapshot of indicative listing rate at request time; FIN-003: NOT an agreed price or payment record
+  indicativePriceInMinorUnits BigInt
+  currency                    String @default("NPR")
+  durationMinutes             Int
+  bufferMinutes               Int    @default(0)
 
   status         BookingStatus         @default(PendingReview)
   proposalStatus BookingProposalStatus @default(None)
@@ -722,23 +1087,24 @@ model Booking {
   clientTimezone    String
   creatorTimezone   String
 
+  // Bidirectional Alternative-Time Negotiation (BOOK-006..012, DEC-017)
   alternativeStartsAt          DateTime?     @db.Timestamptz(3)
   alternativeEndsAt            DateTime?     @db.Timestamptz(3)
-  alternativeProposalExpiresAt DateTime?     @db.Timestamptz(3)
-  proposalActor                BookingActor?
+  alternativeProposalExpiresAt DateTime?     @db.Timestamptz(3) // 24-hour negotiation response deadline
+  proposalActor                BookingActor? // Initiator of latest proposal
+  pendingResponseFrom          BookingActor? // Party currently obligated to respond
   proposalCounter              Int           @default(0)
 
-  requestExpiresAt   DateTime      @db.Timestamptz(3)
+  // BR-BOOK-004 / BOOK-004: Single 48-hour informational reminder after selection (no auto-cancel timer)
+  selectedAt              DateTime? @db.Timestamptz(3)
+  selectionReminderDueAt  DateTime? @db.Timestamptz(3)
+  selectionReminderSentAt DateTime? @db.Timestamptz(3)
+
   cancellationReason String?
   cancelledByActor   BookingActor?
   cancelledAt        DateTime?     @db.Timestamptz(3)
 
-  // Mutual Cancellation Workflow
-  mutualCancellationRequestedBy String?
-  mutualCancellationRequestedAt DateTime? @db.Timestamptz(3)
-  mutualCancellationExpiresAt   DateTime? @db.Timestamptz(3)
-
-  // Project Brief, Deliverables & Canonical Labels
+  // Project Brief & Deliverables
   projectTitle           String?
   projectBrief           String?
   requestedDeliverables  Json      @default("[]")
@@ -748,15 +1114,7 @@ model Booking {
   clientName             String?
   clientEmail            String?
   clientOrganization     String?
-  scheduledDateLabel     String?
-  timeSlotLabel          String?
-  originalDateLabel      String?
-  originalSlotLabel      String?
-  alternativeDateLabel   String?
-  alternativeSlotLabel   String?
-  selectedAt             DateTime? @db.Timestamptz(3)
   confirmedAt            DateTime? @db.Timestamptz(3)
-  completedAt            DateTime? @db.Timestamptz(3)
 
   clientNotes String?
   version     Int     @default(1)
@@ -776,8 +1134,8 @@ model Booking {
   @@index([clientId, status, requestedStartsAt])
   @@index([creatorId, status, confirmedStartsAt])
   @@index([serviceId, creatorId, status])
-  @@index([requestExpiresAt])
-  @@index([alternativeProposalExpiresAt])
+  @@index([status, selectionReminderDueAt, selectionReminderSentAt])
+  @@index([proposalStatus, alternativeProposalExpiresAt])
   @@map("bookings")
 }
 
@@ -796,6 +1154,8 @@ model BookingSlotReservation {
   updatedAt     DateTime              @updatedAt @db.Timestamptz(3)
 
   @@index([creatorId, status, startsAt, endsAt])
+  @@index([creatorId, status, slotType, startsAt, endsAt])
+  @@index([bookingId, creatorId])
   @@index([bookingId, status])
   @@map("booking_slot_reservations")
 }
@@ -814,35 +1174,40 @@ model BookingHistory {
   createdAt  DateTime       @default(now()) @db.Timestamptz(3)
 
   @@index([bookingId, createdAt])
+  @@index([actorId])
   @@map("booking_history")
 }
 
 model BookingNegotiationEntry {
-  id           String       @id @default(uuid())
-  bookingId    String
-  booking      Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  actorId      String?
-  actor        User?        @relation("BookingNegotiationActor", fields: [actorId], references: [id], onDelete: SetNull)
-  actorRole    BookingActor
-  actorName    String
-  actorHandle  String
-  action       String
-  proposedDate String
-  proposedSlot String
-  startsAt     DateTime?    @db.Timestamptz(3)
-  endsAt       DateTime?    @db.Timestamptz(3)
-  note         String?
-  expiresAt    DateTime?    @db.Timestamptz(3)
-  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  id             String                @id @default(uuid())
+  bookingId      String
+  booking        Booking               @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actorId        String?
+  actor          User?                 @relation("BookingNegotiationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole      BookingActor
+  actorName      String
+  actorHandle    String
+  proposalRound  Int                   @default(1)
+  action         String
+  proposalStatus BookingProposalStatus @default(Pending)
+  proposedDate   String?
+  proposedSlot   String?
+  startsAt       DateTime?             @db.Timestamptz(3)
+  endsAt         DateTime?             @db.Timestamptz(3)
+  note           String?
+  expiresAt      DateTime?             @db.Timestamptz(3)
+  respondedAt    DateTime?             @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
 
   @@index([bookingId, createdAt])
+  @@index([actorId])
   @@map("booking_negotiation_entries")
 }
 
 model BookingMessage {
   id                String       @id @default(uuid())
   bookingId         String
-  booking           Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking           Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   senderId          String
   sender            User         @relation("BookingMessageSender", fields: [senderId], references: [id], onDelete: Restrict)
   senderRole        BookingActor
@@ -850,161 +1215,125 @@ model BookingMessage {
   attachmentUrl     String?
   attachmentType    String?
   attachmentCaption String?
+  isModeratedHidden Boolean      @default(false)
+  moderatedAt       DateTime?    @db.Timestamptz(3)
   createdAt         DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([bookingId, createdAt])
+  @@index([senderId])
   @@map("booking_messages")
 }
 
 model BookingOutbox {
   id              String       @id @default(uuid())
   bookingId       String
-  booking         Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  booking         Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   eventType       String
-  payload         Json
   idempotencyKey  String       @unique
+  payload         Json
   status          OutboxStatus @default(Pending)
   retryCount      Int          @default(0)
-  maxRetries      Int          @default(5)
-  availableAt     DateTime     @default(now()) @db.Timestamptz(3)
-  processedAt     DateTime?    @db.Timestamptz(3)
-  lastError       String?
+  nextRetryAt     DateTime     @default(now()) @db.Timestamptz(3)
   lockedAt        DateTime?    @db.Timestamptz(3)
-  lockedBy        String?
   leaseToken      String?
   leaseGeneration Int          @default(0)
+  lastError       String?
+  processedAt     DateTime?    @db.Timestamptz(3)
   createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
 
   notifications Notification[]
 
-  @@index([status, availableAt])
+  @@index([status, nextRetryAt])
+  @@index([status, lockedAt])
   @@index([bookingId])
   @@map("booking_outbox")
 }
 
 // ==========================================
-// === IDEA MODULE ENUMS & MODELS ===========
+// === IDEA COLLABORATION MODULE ============
 // ==========================================
 
-enum IdeaStatus {
-  Draft
-  Recruiting
-  InProgress
-  Completed
-  Archived
-}
-
-enum IdeaCompensationType {
-  Fixed
-  Negotiable
-  Unpaid
-}
-
-enum IdeaCompensationRateType {
-  PerPerson
-  Total
-}
-
-enum IdeaApplicationStatus {
-  Pending
-  Accepted
-  Rejected
-  Withdrawn
-}
-
-enum IdeaInvitationStatus {
-  Pending
-  Accepted
-  Declined
-  Withdrawn
-}
-
-enum IdeaJoinSource {
-  Application
-  Invitation
-}
-
-enum IdeaParticipantStatus {
-  Active
-  Left
-  Removed
-}
-
-enum IdeaActivityAction {
-  IdeaCreated
-  IdeaPublished
-  IdeaStatusChanged
-  RoleAdded
-  RoleUpdated
-  RoleRemoved
-  ApplicationSubmitted
-  ApplicationAccepted
-  ApplicationRejected
-  ApplicationWithdrawn
-  InvitationSent
-  InvitationAccepted
-  InvitationDeclined
-  InvitationWithdrawn
-  ParticipantJoined
-  ParticipantLeft
-  CounterOfferSent
-  CounterOfferAccepted
-  CounterOfferDeclined
-}
-
-enum IdeaNegotiationStatus {
-  Pending
-  Agreed
-  CounterOffered
-  Declined
-}
-
+// BR-IDEA-PROJ-001..003: Strictly independent from Projects and Posts.
+// BR-IDEA-005 / FIN-004: Zero in-platform compensation negotiation or payment tracking.
 model Idea {
-  id              String     @id @default(uuid())
-  ownerId         String
-  owner           User       @relation("IdeaOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  title           String
-  description     String     @db.Text
-  category        String
-  objectives      String?    @db.Text
-  coverImage      String?
-  supportingMedia Json       @default("[]")
-  guidelines      String?    @db.Text
-  status          IdeaStatus @default(Draft)
-  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+  id                String     @id @default(uuid())
+  ownerId           String
+  owner             User       @relation("IdeaOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  title             String
+  description       String     @db.Text
+  category          String
+  objectives        String?    @db.Text
+  // Managed uploads use IdeaMedia + UploadIntent; coverImage/supportingMedia retained for compatibility
+  coverImage        String?
+  supportingMedia   Json       @default("[]")
+  guidelines        String?    @db.Text
+  status            IdeaStatus @default(Draft)
+  isModeratedHidden Boolean    @default(false)
+  moderatedAt       DateTime?  @db.Timestamptz(3)
+  moderationReason  String?
+  deletedAt         DateTime?  @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @db.Timestamptz(3)
 
   roles         IdeaRole[]
+  media         IdeaMedia[]
+  uploadIntents UploadIntent[]    @relation("IdeaUploadIntents")
   applications  IdeaApplication[]
   invitations   IdeaInvitation[]
   participants  IdeaParticipant[]
   conversation  IdeaConversation?
-  activityLogs     IdeaActivityLog[]
-  posts            Post[]
-  notifications    Notification[]
+  activityLogs  IdeaActivityLog[]
+  notifications Notification[]
 
+  @@unique([id, ownerId])
   @@index([ownerId])
   @@index([status])
   @@index([category])
   @@index([status, category])
+  @@index([status, isModeratedHidden, deletedAt])
   @@map("ideas")
 }
 
+// Cover images and supporting media registered for an Idea via UploadIntent.
+// Composite FK [ideaId, uploaderId] -> ideas(id, ownerId) restricts uploads to the Idea Owner.
+// DEC-018: Public Idea views must filter out isRestricted = true items.
+model IdeaMedia {
+  id             String        @id @default(uuid())
+  ideaId         String
+  uploaderId     String
+  idea           Idea          @relation(fields: [ideaId, uploaderId], references: [id, ownerId], onDelete: Restrict)
+  uploader       User          @relation("IdeaMediaUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+  uploadIntentId String?       @unique
+  uploadIntent   UploadIntent? @relation(fields: [uploadIntentId], references: [id], onDelete: SetNull)
+  kind           IdeaMediaKind @default(Supporting)
+  storagePath    String        @unique
+  fileName       String
+  mimeType       String
+  fileSize       Int
+  isRestricted   Boolean       @default(false)
+  caption        String?
+  order          Int           @default(0)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([ideaId, kind, order])
+  @@index([ideaId, uploaderId])
+  @@index([ideaId, isRestricted])
+  @@index([uploaderId])
+  @@map("idea_media")
+}
+
 model IdeaRole {
-  id                   String                   @id @default(uuid())
-  ideaId               String
-  idea                 Idea                     @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  title                String
-  description          String?                  @db.Text
-  responsibilities     String?                  @db.Text
-  skills               Json                     @default("[]")
-  quantityNeeded       Int                      @default(1)
-  compensationType     IdeaCompensationType     @default(Negotiable)
-  compensationAmount   Decimal?                 @db.Decimal(12, 2)
-  compensationCurrency String                   @default("NPR")
-  compensationRateType IdeaCompensationRateType @default(PerPerson)
-  createdAt            DateTime                 @default(now()) @db.Timestamptz(3)
-  updatedAt            DateTime                 @updatedAt @db.Timestamptz(3)
+  id               String   @id @default(uuid())
+  ideaId           String
+  idea             Idea     @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  title            String
+  description      String?  @db.Text
+  responsibilities String?  @db.Text
+  skills           Json     @default("[]")
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
 
   applications IdeaApplication[]
   invitations  IdeaInvitation[]
@@ -1017,25 +1346,20 @@ model IdeaRole {
 model IdeaApplication {
   id                  String                @id @default(uuid())
   ideaId              String
-  idea                Idea                  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  roleId              String
-  role                IdeaRole              @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  idea                Idea                  @relation(fields: [ideaId], references: [id], onDelete: Restrict)
+  roleId              String?
+  role                IdeaRole?             @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  roleTitleSnapshot   String?
   applicantId         String
-  applicant           User                  @relation("IdeaApplicant", fields: [applicantId], references: [id], onDelete: Cascade)
+  applicant           User                  @relation("IdeaApplicant", fields: [applicantId], references: [id], onDelete: Restrict)
   message             String                @db.Text
   skillsAndExperience String?               @db.Text
   contribution        String?               @db.Text
-  proposedAmount      Decimal?              @db.Decimal(12, 2)
-  proposedExplanation String?               @db.Text
-  agreedAmount        Decimal?              @db.Decimal(12, 2)
-  negotiationStatus   IdeaNegotiationStatus @default(Pending)
+  portfolioLinks      Json                  @default("[]") // BR-IDEA-002: Linked portfolio work
   status              IdeaApplicationStatus @default(Pending)
   createdAt           DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
   decidedAt           DateTime?             @db.Timestamptz(3)
-
-  proposals           IdeaCompensationProposal[]
-  messages            IdeaApplicationMessage[]
 
   @@index([ideaId, status])
   @@index([roleId])
@@ -1044,20 +1368,21 @@ model IdeaApplication {
 }
 
 model IdeaInvitation {
-  id          String               @id @default(uuid())
-  ideaId      String
-  idea        Idea                 @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  roleId      String
-  role        IdeaRole             @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  inviterId   String
-  inviter     User                 @relation("IdeaInviter", fields: [inviterId], references: [id], onDelete: Cascade)
-  inviteeId   String
-  invitee     User                 @relation("IdeaInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
-  message     String?              @db.Text
-  status      IdeaInvitationStatus @default(Pending)
-  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime             @updatedAt @db.Timestamptz(3)
-  respondedAt DateTime?            @db.Timestamptz(3)
+  id                String               @id @default(uuid())
+  ideaId            String
+  idea              Idea                 @relation(fields: [ideaId], references: [id], onDelete: Restrict)
+  roleId            String?
+  role              IdeaRole?            @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  roleTitleSnapshot String?
+  inviterId         String
+  inviter           User                 @relation("IdeaInviter", fields: [inviterId], references: [id], onDelete: Restrict)
+  inviteeId         String
+  invitee           User                 @relation("IdeaInvitee", fields: [inviteeId], references: [id], onDelete: Restrict)
+  message           String?              @db.Text
+  status            IdeaInvitationStatus @default(Pending)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  respondedAt       DateTime?            @db.Timestamptz(3)
 
   @@index([ideaId, status])
   @@index([roleId])
@@ -1067,17 +1392,18 @@ model IdeaInvitation {
 }
 
 model IdeaParticipant {
-  id        String                @id @default(uuid())
-  ideaId    String
-  idea      Idea                  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  roleId    String
-  role      IdeaRole              @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User                  @relation("IdeaParticipantUser", fields: [userId], references: [id], onDelete: Cascade)
-  joinedVia IdeaJoinSource
-  status    IdeaParticipantStatus @default(Active)
-  joinedAt  DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime              @updatedAt @db.Timestamptz(3)
+  id                String                @id @default(uuid())
+  ideaId            String
+  idea              Idea                  @relation(fields: [ideaId], references: [id], onDelete: Restrict)
+  roleId            String?
+  role              IdeaRole?             @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  roleTitleSnapshot String?
+  userId            String
+  user              User                  @relation("IdeaParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
+  joinedVia         IdeaJoinSource
+  status            IdeaParticipantStatus @default(Active)
+  joinedAt          DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @db.Timestamptz(3)
 
   @@unique([ideaId, userId])
   @@index([ideaId, status])
@@ -1089,7 +1415,7 @@ model IdeaParticipant {
 model IdeaConversation {
   id        String   @id @default(uuid())
   ideaId    String   @unique
-  idea      Idea     @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  idea      Idea     @relation(fields: [ideaId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
@@ -1099,13 +1425,15 @@ model IdeaConversation {
 }
 
 model IdeaMessage {
-  id             String           @id @default(uuid())
-  conversationId String
-  conversation   IdeaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  senderId       String
-  sender         User             @relation("IdeaMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  content        String           @db.Text
-  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  id                String           @id @default(uuid())
+  conversationId    String
+  conversation      IdeaConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  senderId          String
+  sender            User             @relation("IdeaMessageSender", fields: [senderId], references: [id], onDelete: Restrict)
+  content           String           @db.Text
+  isModeratedHidden Boolean          @default(false)
+  moderatedAt       DateTime?        @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
 
   @@index([conversationId, createdAt])
   @@index([senderId])
@@ -1115,9 +1443,9 @@ model IdeaMessage {
 model IdeaActivityLog {
   id         String             @id @default(uuid())
   ideaId     String
-  idea       Idea               @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  idea       Idea               @relation(fields: [ideaId], references: [id], onDelete: Restrict)
   actorId    String
-  actor      User               @relation("IdeaActivityActor", fields: [actorId], references: [id], onDelete: Cascade)
+  actor      User               @relation("IdeaActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
   actionType IdeaActivityAction
   details    Json               @default("{}")
   createdAt  DateTime           @default(now()) @db.Timestamptz(3)
@@ -1127,62 +1455,31 @@ model IdeaActivityLog {
   @@map("idea_activity_logs")
 }
 
-model IdeaCompensationProposal {
-  id             String                @id @default(uuid())
-  applicationId  String
-  application    IdeaApplication       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  proposerId     String
-  proposer       User                  @relation("IdeaProposalUser", fields: [proposerId], references: [id], onDelete: Cascade)
-  amount         Decimal               @db.Decimal(12, 2)
-  explanation    String?               @db.Text
-  status         String                @default("Pending") // "Pending", "Accepted", "Declined", "Countered"
-  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
-
-  @@index([applicationId, createdAt])
-  @@index([proposerId])
-  @@map("idea_compensation_proposals")
-}
-
-model IdeaApplicationMessage {
-  id            String          @id @default(uuid())
-  applicationId String
-  application   IdeaApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  senderId      String
-  sender        User            @relation("IdeaAppMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  content       String          @db.Text
-  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
-
-  @@index([applicationId, createdAt])
-  @@index([senderId])
-  @@map("idea_application_messages")
-}
-
-
 // ==========================================
-// === POST MODULE MODELS ===================
+// === CREATIVE FEED & POST MODULE ==========
 // ==========================================
 
+// BR-FEED-003 / CONTENT-001: Strictly independent from Projects and Ideas (no projectId or ideaId FK)
 model Post {
-  id                  String         @id @default(uuid())
-  creatorId           String
-  creator             User           @relation("PostCreator", fields: [creatorId], references: [id], onDelete: Cascade)
-  title               String
-  description         String?        @db.Text
-  type                PostType       @default(WorkInProgress)
-  status              PostStatus     @default(Draft)
-  visibility          PostVisibility @default(Public)
-  category            String?
-  feedbackRequested   Boolean        @default(false)
-  feedbackPrompt      String?        @db.Text
-  projectId           String?
-  project             Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  ideaId              String?
-  idea                Idea?          @relation(fields: [ideaId], references: [id], onDelete: SetNull)
-  collaborationSkills String[]       @default([])
-  metadata            Json           @default("{}")
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
-  publishedAt         DateTime?
+  id                String         @id @default(uuid())
+  creatorId         String
+  creator           User           @relation("PostCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  title             String
+  description       String?        @db.Text
+  type              PostType       @default(WorkInProgress)
+  status            PostStatus     @default(Draft)
+  visibility        PostVisibility @default(Public)
+  category          String?
+  feedbackRequested Boolean        @default(false)
+  feedbackPrompt    String?        @db.Text
+  metadata          Json           @default("{}")
+  isModeratedHidden Boolean        @default(false)
+  moderatedAt       DateTime?      @db.Timestamptz(3)
+  moderationReason  String?
+  deletedAt         DateTime?      @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  publishedAt       DateTime?      @db.Timestamptz(3)
 
   media         PostMedia[]
   versions      PostVersion[]
@@ -1192,27 +1489,31 @@ model Post {
   bookmarks     PostBookmark[]
   tags          PostTag[]
   notifications Notification[]
+  promotions    Promotion[]
+  uploadIntents UploadIntent[] @relation("PostUploadIntents")
 
+  @@unique([id, creatorId])
   @@index([creatorId])
   @@index([status])
   @@index([visibility])
   @@index([type])
   @@index([category])
+  @@index([deletedAt])
   @@index([createdAt])
-  @@index([status, visibility, createdAt])
+  @@index([status, visibility, isModeratedHidden, deletedAt, createdAt])
   @@map("posts")
 }
 
 model PostVersion {
-  id            String        @id @default(uuid())
+  id            String   @id @default(uuid())
   postId        String
-  post          Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post          Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
   versionNumber Int
   label         String?
-  changeNotes   String?       @db.Text
-  isFinal       Boolean       @default(false)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  changeNotes   String?  @db.Text
+  isFinal       Boolean  @default(false)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 
   media       PostMedia[]
   comments    PostComment[]
@@ -1224,20 +1525,20 @@ model PostVersion {
 }
 
 model PostMedia {
-  id            String       @id @default(uuid())
-  postId        String
-  post          Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
-  versionId     String?
-  version       PostVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  storagePath   String
-  fileUrl       String
-  fileName      String
-  mimeType      String
-  fileSize      Int
-  thumbnailUrl  String?
-  caption       String?
-  order         Int          @default(0)
-  createdAt     DateTime     @default(now())
+  id           String       @id @default(uuid())
+  postId       String
+  post         Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  versionId    String?
+  version      PostVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  storagePath  String       @unique
+  fileUrl      String
+  fileName     String
+  mimeType     String
+  fileSize     Int
+  thumbnailUrl String?
+  caption      String?
+  order        Int          @default(0)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
 
   @@index([postId])
   @@index([versionId])
@@ -1245,31 +1546,33 @@ model PostMedia {
 }
 
 model PostPoll {
-  id        String           @id @default(uuid())
-  postId    String           @unique
-  post      Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  id        String    @id @default(uuid())
+  postId    String    @unique
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
   question  String
-  closedAt  DateTime?
-  createdAt DateTime         @default(now())
+  closedAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
 
-  options   PostPollOption[]
-  votes     PostPollVote[]
+  options PostPollOption[]
+  votes   PostPollVote[]
 
   @@map("post_polls")
 }
 
 model PostPollOption {
-  id        String         @id @default(uuid())
+  id        String       @id @default(uuid())
   pollId    String
-  poll      PostPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  poll      PostPoll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
   text      String
-  order     Int            @default(0)
+  order     Int          @default(0)
   mediaUrl  String?
   versionId String?
-  version   PostVersion?   @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  votes     PostPollVote[]
+  version   PostVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+
+  votes PostPollVote[]
 
   @@index([pollId])
+  @@index([versionId])
   @@map("post_poll_options")
 }
 
@@ -1281,7 +1584,7 @@ model PostPollVote {
   option    PostPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
   userId    String
   user      User           @relation("UserPostPollVotes", fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime       @default(now())
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
 
   @@unique([pollId, userId])
   @@index([optionId])
@@ -1290,22 +1593,24 @@ model PostPollVote {
 }
 
 model PostComment {
-  id          String            @id @default(uuid())
-  postId      String
-  post        Post              @relation(fields: [postId], references: [id], onDelete: Cascade)
-  versionId   String?
-  version     PostVersion?      @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  authorId    String
-  author      User              @relation("UserPostComments", fields: [authorId], references: [id], onDelete: Cascade)
-  parentId    String?
-  parent      PostComment?      @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies     PostComment[]     @relation("PostCommentReplies")
-  content     String            @db.Text
-  isFeedback  Boolean           @default(false)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @default(now()) @updatedAt
+  id                String        @id @default(uuid())
+  postId            String
+  post              Post          @relation(fields: [postId], references: [id], onDelete: Restrict)
+  versionId         String?
+  version           PostVersion?  @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  authorId          String
+  author            User          @relation("UserPostComments", fields: [authorId], references: [id], onDelete: Restrict)
+  parentId          String?
+  parent            PostComment?  @relation("PostCommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies           PostComment[] @relation("PostCommentReplies")
+  content           String        @db.Text
+  isFeedback        Boolean       @default(false)
+  isModeratedHidden Boolean       @default(false)
+  moderatedAt       DateTime?     @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
 
-  likes       PostCommentLike[]
+  likes PostCommentLike[]
 
   @@index([postId])
   @@index([versionId])
@@ -1320,7 +1625,7 @@ model PostCommentLike {
   comment   PostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
   userId    String
   user      User        @relation("UserPostCommentLikes", fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime    @default(now())
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
 
   @@unique([userId, commentId])
   @@index([commentId])
@@ -1334,7 +1639,7 @@ model PostLike {
   post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation("UserPostLikes", fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([userId, postId])
   @@index([postId])
@@ -1348,7 +1653,7 @@ model PostBookmark {
   post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation("UserPostBookmarks", fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([userId, postId])
   @@index([postId])
@@ -1367,4 +1672,171 @@ model PostTag {
   @@index([postId])
   @@index([tagId])
   @@map("post_tags")
+}
+
+// ==========================================
+// === COMPLETED PRODUCT MARKETPLACE ========
+// ==========================================
+
+// BR-MKT-001..003 / MKT-001..006 / FIN-005 / DEF-002 / DEF-007:
+// - Completed products only; no fulfillment, order workflow, digital delivery pipeline, or platform payments.
+// - Basic catalog availability control (isActive) is supported per MKT-006; no extended order/fulfillment statuses.
+model MarketplaceProduct {
+  id                String    @id @default(uuid())
+  sellerId          String
+  seller            User      @relation("SellerProducts", fields: [sellerId], references: [id], onDelete: Restrict)
+  title             String
+  description       String    @db.Text
+  category          String
+  priceInMinorUnits BigInt
+  currency          String    @default("NPR")
+  previewMedia      Json      @default("[]") // Previews only; MKT-005 prohibits platform digital delivery pipeline
+  thumbnailUrl      String?
+  isActive          Boolean   @default(true) // BR-MKT-003 independent catalog availability control
+  isModeratedHidden Boolean   @default(false)
+  moderatedAt       DateTime? @db.Timestamptz(3)
+  moderationReason  String?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  inquiries     MarketplaceInquiry[]
+  promotions    Promotion[]
+  notifications Notification[]
+  uploadIntents UploadIntent[]       @relation("ProductUploadIntents")
+
+  @@unique([id, sellerId])
+  @@index([sellerId, isActive])
+  @@index([category, isActive])
+  @@index([isActive, isModeratedHidden, createdAt])
+  @@map("marketplace_products")
+}
+
+// BR-MKT-002 / MKT-002 / MKT-003 / MKT-007 / DEF-002:
+// - Strictly private structured inquiry between buyer and seller (no chat thread).
+// - Data minimized: profile display name snapshot, optional email, optional external handle, message; no phone required.
+// - No automatic 90-day purge (retention duration deferred per DEF-002 / MKT-007).
+model MarketplaceInquiry {
+  id                    String             @id @default(uuid())
+  productId             String
+  sellerId              String
+  product               MarketplaceProduct @relation(fields: [productId, sellerId], references: [id, sellerId], onDelete: Restrict)
+  seller                User               @relation("SellerInquiries", fields: [sellerId], references: [id], onDelete: Restrict)
+  buyerId               String
+  buyer                 User               @relation("BuyerInquiries", fields: [buyerId], references: [id], onDelete: Restrict)
+  buyerDisplayName      String
+  buyerEmail            String?
+  externalContactHandle String?
+  message               String             @db.Text
+  isModeratedHidden     Boolean            @default(false)
+  moderatedAt           DateTime?          @db.Timestamptz(3)
+  moderationReason      String?
+  createdAt             DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @db.Timestamptz(3)
+
+  notifications Notification[]
+
+  @@index([productId, sellerId])
+  @@index([productId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([buyerId, createdAt])
+  @@map("marketplace_inquiries")
+}
+
+// ==========================================
+// === PAID PROMOTIONS & KHALTI GATEWAY =====
+// ==========================================
+
+// BR-PROM-001..005 / PROMO-001..005 / DEF-003 / DEF-004 / DEF-005 / FIN-002 / FIN-006:
+// - Final prices and packages (DEF-003) plus duration and commercial configuration (DEF-004) stay DB-configurable.
+// - No promotion refund workflow features in scope (DEF-005 / FIN-006).
+model PromotionPackage {
+  id                  String                @id @default(uuid())
+  code                String                @unique
+  name                String
+  description         String?               @db.Text
+  eligibleTargetTypes PromotionTargetType[]
+  placementSlots      String[]              @default([])
+  durationHours       Int?
+  priceInMinorUnits   BigInt?
+  currency            String                @default("NPR")
+  commercialConfig    Json                  @default("{}") // DEF-003 / DEF-004 / PROMO-005: Configurable rules until commercial config is finalized
+  isActive            Boolean               @default(true)
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+
+  promotions Promotion[]
+
+  @@index([isActive])
+  @@map("promotion_packages")
+}
+
+model Promotion {
+  id                 String              @id @default(uuid())
+  creatorId          String
+  creator            User                @relation("PromotionCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  packageId          String
+  package            PromotionPackage    @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  targetType         PromotionTargetType
+  targetId           String
+  projectId          String?
+  project            Project?            @relation(fields: [projectId, creatorId], references: [id, creatorId], onDelete: Restrict)
+  postId             String?
+  post               Post?               @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict)
+  serviceId          String?
+  service            CreatorService?     @relation(fields: [serviceId, creatorId], references: [id, creatorId], onDelete: Restrict)
+  productId          String?
+  product            MarketplaceProduct? @relation(fields: [productId, creatorId], references: [id, sellerId], onDelete: Restrict)
+  placementSlot      String?
+  commercialSnapshot Json                @default("{}")
+  status             PromotionStatus     @default(PendingPayment)
+  startsAt           DateTime?           @db.Timestamptz(3)
+  endsAt             DateTime?           @db.Timestamptz(3)
+  activatedAt        DateTime?           @db.Timestamptz(3)
+  pausedAt           DateTime?           @db.Timestamptz(3)
+  pauseReason        String?
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+
+  payments      KhaltiPayment[]
+  notifications Notification[]
+
+  @@index([creatorId, status])
+  @@index([packageId])
+  @@index([targetType, targetId, status])
+  @@index([status, startsAt, endsAt])
+  @@index([projectId])
+  @@index([projectId, creatorId])
+  @@index([postId])
+  @@index([postId, creatorId])
+  @@index([serviceId])
+  @@index([serviceId, creatorId])
+  @@index([productId])
+  @@index([productId, creatorId])
+  @@map("promotions")
+}
+
+// FIN-002 / BR-PROM-004: Khalti exclusively for creator-to-platform promotion payments.
+// Activation on verified payment confirmation is distinct from settlement reconciliation.
+model KhaltiPayment {
+  id                     String              @id @default(uuid())
+  promotionId            String
+  promotion              Promotion           @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  payerId                String
+  payer                  User                @relation("KhaltiPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  purchaseOrderId        String              @unique
+  pidx                   String?             @unique
+  khaltiTransactionId    String?             @unique
+  amountInPaisa          BigInt
+  currency               String              @default("NPR")
+  status                 KhaltiPaymentStatus @default(Initiated)
+  verifiedAt             DateTime?           @db.Timestamptz(3)
+  rawVerificationPayload Json?
+  reconciliationNote     String?             @db.Text
+  createdAt              DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([promotionId])
+  @@index([payerId, createdAt])
+  @@index([status])
+  @@map("khalti_payments")
 }
