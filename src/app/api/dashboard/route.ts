@@ -21,6 +21,7 @@ import {
   formatRelativeTime,
   mapDbProjectToProfileProject,
 } from "@/lib/dashboard-mappers";
+import { hydrateProjectMediaForViewer } from "@/lib/project-backend";
 import type {
   ActivityCategory,
   DashboardActivityItem,
@@ -217,6 +218,32 @@ export async function GET(_req: NextRequest) {
           projectTags: {
             include: { tag: true },
           },
+          assets: {
+            select: {
+              id: true,
+              fileName: true,
+              fileSize: true,
+              mimeType: true,
+              storagePath: true,
+              thumbnailPath: true,
+              versionId: true,
+              createdAt: true,
+              version: {
+                select: {
+                  id: true,
+                  status: true,
+                },
+              },
+            },
+            orderBy: { createdAt: "desc" },
+          },
+          versions: {
+            select: {
+              id: true,
+              status: true,
+              versionNumber: true,
+            },
+          },
           _count: {
             select: {
               assets: true,
@@ -309,13 +336,20 @@ export async function GET(_req: NextRequest) {
       )
     ).filter((p): p is NonNullable<typeof p> => Boolean(p));
 
-    const projects = dbProjects.map((p) => {
-      const formatted = mapDbProjectToProfileProject({
-        ...p,
-        userRole: p.creatorId === authUser.id ? CollaboratorRole.Owner : CollaboratorRole.Collaborator,
-      });
-      return formatted;
-    });
+    const projects = await Promise.all(
+      dbProjects.map(async (p) => {
+        const hydrated = await hydrateProjectMediaForViewer(p, {
+          isMember: true,
+        });
+        return mapDbProjectToProfileProject({
+          ...hydrated,
+          userRole:
+            p.creatorId === authUser.id
+              ? CollaboratorRole.Owner
+              : CollaboratorRole.Collaborator,
+        });
+      })
+    );
 
     const services = dbServices.map(serializeService);
     const bookings = dbBookings.map((b) => serializeBooking(b, authUser.id));

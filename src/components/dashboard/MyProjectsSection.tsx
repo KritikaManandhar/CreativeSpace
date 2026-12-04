@@ -173,13 +173,19 @@ export function MyProjectsSection({
               >
                 {/* Cover & Top Badges */}
                 <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#EFECE2]">
-                  <Image
-                    src={project.coverUrl}
-                    alt={project.coverAlt || project.title}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                  />
+                  {project.coverUrl ? (
+                    <Image
+                      src={project.coverUrl}
+                      alt={project.coverAlt || project.title}
+                      fill
+                      className="object-cover transition-transform duration-500 group-hover:scale-105"
+                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-[#EFECE2] text-[#5D635F]">
+                      <Sparkles className="h-6 w-6 opacity-45" />
+                    </div>
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/20 pointer-events-none" />
 
                   {/* Top badges */}

@@ -108,26 +108,29 @@ export function mapDbProjectToProfileProject(p: any): ProfileProjectItem {
     status: mapDbProjectStatus(p.status),
     versionTag: meta.versionTag || "v1.0",
     featured: Boolean(meta.featured),
-    coverUrl: meta.coverUrl || "/images/landing/artwork-illustration.jpg",
+    coverUrl: meta.coverUrl || p.coverUrl || "",
     coverAlt: meta.coverAlt || p.title || "Creative project cover",
     tags: Array.isArray(p.tags)
       ? p.tags
       : Array.isArray(p.projectTags)
       ? p.projectTags.map((pt: any) => pt.tag?.name).filter(Boolean)
       : [],
-    tools: Array.isArray(meta.tools) ? meta.tools : ["CreativeSpace Atelier"],
+    tools: Array.isArray(meta.tools) ? meta.tools : [],
     updatedAt: formatRelativeTime(p.updatedAt || p.createdAt),
     likeCount: p._count?.likes ?? p.likeCount ?? 0,
     commentCount: p._count?.comments ?? p.commentCount ?? 0,
     collaborators:
       metaCollaborators.length > 0 ? metaCollaborators : collaborators,
     versions,
-    isPublished: p.visibility !== "Private",
+    isPublished:
+      meta.publicationStatus === "Draft" || meta.isPublished === false
+        ? false
+        : p.visibility !== "Private",
     fullDescription: meta.fullDescription,
     background: meta.background,
     objectives: meta.objectives,
     creativeApproach: meta.creativeApproach,
-    galleryAssets: Array.isArray(meta.galleryAssets) ? meta.galleryAssets : [],
+    galleryAssets: Array.isArray(meta.galleryAssets) && meta.galleryAssets.length > 0 ? meta.galleryAssets : Array.isArray(p?.assets) ? p.assets.map((a: any, idx: number) => ({ id: a.id, assetId: a.id, mediaType: typeof a.mimeType === "string" && a.mimeType.startsWith("video/") ? "video" : typeof a.mimeType === "string" && a.mimeType.startsWith("audio/") ? "audio" : typeof a.mimeType === "string" && a.mimeType.startsWith("image/") ? "image" : "document", fileName: a.fileName || `Asset ${idx + 1}`, fileSize: a.fileSize || 0, mimeType: a.mimeType, mediaUrl: a.downloadUrl || undefined, downloadUrl: a.downloadUrl || undefined, posterUrl: typeof a.mimeType === "string" && a.mimeType.startsWith("image/") ? a.downloadUrl || undefined : undefined, order: idx })) : [],
     skills: Array.isArray(meta.skills) ? meta.skills : [],
     projectType: meta.projectType || "Personal",
     style: meta.style,
@@ -145,27 +148,104 @@ export function mapDbProjectToProfileProject(p: any): ProfileProjectItem {
   };
 }
 
+function isTempClientMediaUrl(url?: string | null): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim().toLowerCase();
+  return trimmed.startsWith("data:") || trimmed.startsWith("blob:");
+}
+
 export function mapProfileProjectToApiPayload(proj: ProfileProjectItem) {
+  const isPublished = proj.isPublished !== false;
+  const safeCoverUrl =
+    proj.coverUrl && !isTempClientMediaUrl(proj.coverUrl)
+      ? proj.coverUrl
+      : undefined;
+  const safeGallery = Array.isArray(proj.galleryAssets)
+    ? proj.galleryAssets
+        .filter(
+          (item) =>
+            Boolean(item?.assetId) ||
+            Boolean(item?.youtubeId) ||
+            Boolean(item?.soundCloudUrl) ||
+            (Boolean(item?.mediaUrl) && !isTempClientMediaUrl(item.mediaUrl))
+        )
+        .map((item, idx) => ({
+          ...item,
+          mediaUrl:
+            item.mediaUrl && !isTempClientMediaUrl(item.mediaUrl)
+              ? item.mediaUrl
+              : undefined,
+          order: idx,
+        }))
+    : undefined;
+  const rawMeta = (proj.metadata || {}) as Record<string, any>;
+  const { software: rawSoftware, ...restMeta } = rawMeta;
+  const softwareString =
+    typeof rawSoftware === "string" && rawSoftware.trim()
+      ? rawSoftware.trim()
+      : Array.isArray(proj.tools) && proj.tools.length > 0
+      ? proj.tools.join(", ")
+      : undefined;
+
   return {
     title: proj.title.trim(),
     description: proj.description?.trim() || undefined,
     category: proj.discipline?.trim() || "Illustration",
     status: proj.status || "InProgress",
-    visibility: proj.isPublished === false ? ("Private" as const) : ("Public" as const),
+    visibility: isPublished ? ("Public" as const) : ("Private" as const),
+    isPublished,
+    publicationStatus: isPublished ? ("Published" as const) : ("Draft" as const),
     tags: proj.tags || [],
+    fullDescription: proj.fullDescription,
+    background: proj.background,
+    objectives: proj.objectives,
+    creativeApproach: proj.creativeApproach,
+    coverAssetId:
+      typeof rawMeta.coverAssetId === "string"
+        ? rawMeta.coverAssetId
+        : !proj.coverUrl
+        ? null
+        : undefined,
+    previewAssetId:
+      typeof rawMeta.previewAssetId === "string"
+        ? rawMeta.previewAssetId
+        : typeof rawMeta.coverAssetId === "string"
+        ? rawMeta.coverAssetId
+        : !proj.coverUrl
+        ? null
+        : undefined,
+    coverUrl: safeCoverUrl !== undefined ? safeCoverUrl : !proj.coverUrl ? null : undefined,
+    coverAlt: proj.coverAlt,
+    versionTag: proj.versionTag,
+    featured: Boolean(proj.featured),
+    youtubeUrl: proj.youtubeUrl,
+    soundCloudUrl: proj.soundCloudUrl,
+    externalUrl: proj.externalUrl || proj.deployedUrl,
+    externalUrlLabel: proj.externalUrlLabel,
+    galleryAssets: safeGallery,
+    skills: proj.skills,
+    tools: proj.tools,
+    projectType: proj.projectType,
+    style: proj.style,
+    duration: proj.duration,
+    completionDate: proj.completionDate,
+    canvasDimensions: proj.canvasDimensions,
+    colorProfile: proj.colorProfile,
+    contributors: proj.contributors,
     metadata: {
-      ...(proj.metadata || {}),
+      ...restMeta,
       versionTag: proj.versionTag,
       featured: Boolean(proj.featured),
-      coverUrl: proj.coverUrl,
+      coverUrl: safeCoverUrl,
       coverAlt: proj.coverAlt,
       tools: proj.tools,
+      software: softwareString,
       versions: proj.versions,
       fullDescription: proj.fullDescription,
       background: proj.background,
       objectives: proj.objectives,
       creativeApproach: proj.creativeApproach,
-      galleryAssets: proj.galleryAssets,
+      galleryAssets: safeGallery,
       skills: proj.skills,
       projectType: proj.projectType,
       style: proj.style,
@@ -179,6 +259,8 @@ export function mapProfileProjectToApiPayload(proj: ProfileProjectItem) {
       soundCloudUrl: proj.soundCloudUrl,
       deployedUrl: proj.deployedUrl || proj.externalUrl,
       contributors: proj.contributors,
+      isPublished,
+      publicationStatus: isPublished ? "Published" : "Draft",
     },
   };
 }

@@ -8,6 +8,7 @@ import {
   IdeaParticipantStatus,
 } from "@prisma/client";
 import { resolveSafePublicFeedPreview } from "@/lib/activity";
+import { hydrateProjectMediaForViewer } from "@/lib/project-backend";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatRelativeDate } from "@/lib/features/assets";
@@ -205,15 +206,30 @@ async function loadPublicProfilePortfolio(
             orderBy: { versionNumber: "desc" },
           },
           assets: {
-            where: { thumbnailPath: { not: null } },
+            where: {
+              OR: [
+                {
+                  version: {
+                    status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+                  },
+                },
+                { versionId: null },
+              ],
+            },
             select: {
               id: true,
               versionId: true,
+              storagePath: true,
               thumbnailPath: true,
               mimeType: true,
               fileName: true,
+              fileSize: true,
+              createdAt: true,
+              version: {
+                select: { id: true, status: true },
+              },
             },
-            take: 6,
+            take: 50,
             orderBy: { createdAt: "desc" },
           },
           projectTags: {
@@ -360,63 +376,118 @@ async function loadPublicProfilePortfolio(
       disciplines: creatorDisciplines,
     };
 
-    const mappedProjects: ProfileDisplayProject[] = foundProjects.map((p) => {
-      const meta = (p.metadata || null) as Record<string, unknown> | null;
-      const latestVer = p.versions[0] || null;
-      const versionTag = latestVer
-        ? `v${latestVer.versionNumber} · ${latestVer.status}`
-        : p.status === ProjectStatusLabel.Completed
-        ? "Published"
-        : p.status;
+    const mappedProjects: ProfileDisplayProject[] = await Promise.all(
+      foundProjects
+        .filter((p) => {
+          const rawMeta = (p.metadata || null) as Record<string, unknown> | null;
+          return (
+            rawMeta?.publicationStatus !== "Draft" &&
+            rawMeta?.isPublished !== false
+          );
+        })
+        .map(async (p) => {
+          const hydrated = await hydrateProjectMediaForViewer(p, {
+            isMember: false,
+          });
+          const meta = (hydrated.metadata || null) as Record<string, any> | null;
+          const latestVer = hydrated.versions?.[0] || null;
+          const versionTag =
+            typeof meta?.versionTag === "string" && meta.versionTag.trim()
+              ? meta.versionTag.trim()
+              : latestVer
+              ? `v${latestVer.versionNumber} · ${latestVer.status}`
+              : hydrated.status === ProjectStatusLabel.Completed
+              ? "Published"
+              : hydrated.status;
 
-      const coverUrl = resolveSafePublicFeedPreview(p);
-      const isLikedByViewer = Array.isArray(p.likes) && p.likes.length > 0;
+          const coverUrl =
+            (typeof hydrated.coverUrl === "string" && hydrated.coverUrl.trim()
+              ? hydrated.coverUrl.trim()
+              : null) ||
+            (typeof meta?.coverUrl === "string" && meta.coverUrl.trim()
+              ? meta.coverUrl.trim()
+              : null) ||
+            resolveSafePublicFeedPreview(hydrated);
+          const isLikedByViewer =
+            Array.isArray(hydrated.likes) && hydrated.likes.length > 0;
+          const toolsList =
+            Array.isArray(meta?.tools) && meta.tools.length > 0
+              ? meta.tools.filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)
+              : extractToolsFromMetadata(meta);
 
-      return {
-        id: p.id,
-        title: p.title,
-        description: p.description || "",
-        discipline: p.category,
-        status: p.status,
-        versionTag,
-        featured: p.portfolioProjects.some((pp) => pp.featured),
-        coverUrl,
-        coverAlt: p.title,
-        tags: p.projectTags.map((pt) => pt.tag.name),
-        tools: extractToolsFromMetadata(meta),
-        updatedAt:
-          formatRelativeDate(p.updatedAt) || formatRelativeDate(p.createdAt),
-        createdAt: p.createdAt.toISOString(),
-        metadata: meta,
-        likeCount: p._count.likes,
-        commentCount: p._count.comments,
-        hasLiked: isLikedByViewer,
-        collaborators: p.collaborators
-          .filter((c) => c.role !== "Owner")
-          .map((c) => ({
-            name: c.user.displayName,
-            username: c.user.username,
-            initials: deriveInitials(c.user.displayName),
-            tone: "#203B35",
-            accent: "#9DB5A5",
-            role: c.role === "ClientReviewer" ? "Client Reviewer" : c.role,
-            avatarUrl: c.user.avatarUrl,
-          })),
-        versions: latestVer
-          ? [
-              {
-                id: latestVer.id,
-                version: `v${latestVer.versionNumber}`,
-                label: latestVer.status,
-                date: formatRelativeDate(p.updatedAt),
-                status: latestVer.status,
-                note: "",
-              },
-            ]
-          : [],
-        creator: creatorSummary,
-      };
-    });
+          return {
+            id: hydrated.id,
+            title: hydrated.title,
+            description: hydrated.description || "",
+            discipline: hydrated.category,
+            status: hydrated.status,
+            versionTag,
+            featured: hydrated.portfolioProjects.some((pp: any) => pp.featured),
+            coverUrl,
+            coverAlt: (typeof meta?.coverAlt === "string" && meta.coverAlt.trim()) || hydrated.title,
+            tags: hydrated.projectTags.map((pt: any) => pt.tag.name),
+            tools: toolsList,
+            updatedAt:
+              formatRelativeDate(hydrated.updatedAt) ||
+              formatRelativeDate(hydrated.createdAt),
+            createdAt: hydrated.createdAt.toISOString(),
+            metadata: meta,
+            galleryAssets: Array.isArray(meta?.galleryAssets)
+              ? meta.galleryAssets
+              : [],
+            externalUrl:
+              typeof meta?.externalUrl === "string"
+                ? meta.externalUrl
+                : typeof meta?.deployedUrl === "string"
+                ? meta.deployedUrl
+                : undefined,
+            externalUrlLabel:
+              typeof meta?.externalUrlLabel === "string"
+                ? meta.externalUrlLabel
+                : undefined,
+            youtubeUrl:
+              typeof meta?.youtubeUrl === "string" ? meta.youtubeUrl : undefined,
+            soundCloudUrl:
+              typeof meta?.soundCloudUrl === "string"
+                ? meta.soundCloudUrl
+                : undefined,
+            deployedUrl:
+              typeof meta?.deployedUrl === "string"
+                ? meta.deployedUrl
+                : typeof meta?.externalUrl === "string"
+                ? meta.externalUrl
+                : undefined,
+            isPublished: true,
+            likeCount: hydrated._count.likes,
+            commentCount: hydrated._count.comments,
+            hasLiked: isLikedByViewer,
+            collaborators: hydrated.collaborators
+              .filter((c: any) => c.role !== "Owner")
+              .map((c: any) => ({
+                name: c.user.displayName,
+                username: c.user.username,
+                initials: deriveInitials(c.user.displayName),
+                tone: "#203B35",
+                accent: "#9DB5A5",
+                role: c.role === "ClientReviewer" ? "Client Reviewer" : c.role,
+                avatarUrl: c.user.avatarUrl,
+              })),
+            versions: latestVer
+              ? [
+                  {
+                    id: latestVer.id,
+                    version: `v${latestVer.versionNumber}`,
+                    label: latestVer.status,
+                    date: formatRelativeDate(hydrated.updatedAt),
+                    status: latestVer.status,
+                    note: "",
+                  },
+                ]
+              : [],
+            creator: creatorSummary,
+          };
+        })
+    );
 
         const mapPostTypeToKind = (type: string) => {
       switch (type) {

@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { AlertCircle, Check, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+import { AlertCircle, Check, Sparkles, Upload, X } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
 import {
-  AVATAR_PRESETS,
-  COVER_PRESETS,
   deriveInitials,
   PROFILE_DISCIPLINE_OPTIONS,
   sanitizePreviewImageUrl,
@@ -312,7 +310,7 @@ export function EditProfileModal({
             </div>
           </div>
 
-          {/* 2. Cover Image & Presets */}
+          {/* 2. Cover Image */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#203B35]">
@@ -334,68 +332,9 @@ export function EditProfileModal({
                   <Upload className="h-3.5 w-3.5" />
                   <span>Upload Cover</span>
                 </button>
-                {coverUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setCoverUrl("")}
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-[#5D635F] hover:text-[#203B35]"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Use Gradient</span>
-                  </button>
-                )}
               </div>
             </div>
 
-            {/* Cover Presets */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {COVER_PRESETS.map((preset) => {
-                const isSelected =
-                  preset.imageUrl !== null
-                    ? coverUrl === preset.imageUrl
-                    : !coverUrl && coverPreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setCoverPreset(preset.id);
-                      setCoverUrl(preset.imageUrl ?? "");
-                      setErrors((prev) => ({ ...prev, coverUrl: undefined }));
-                    }}
-                    className={`rounded-xl border p-2 text-left transition-all ${
-                      isSelected
-                        ? "border-[#203B35] bg-[#203B35] text-[#F6F3EB]"
-                        : "border-[#203B35]/15 bg-[#F6F3EB] text-[#282B2A] hover:border-[#203B35]/35"
-                    }`}
-                  >
-                    <div
-                      className="h-7 w-full rounded-md border border-black/10 bg-cover bg-center"
-                      style={{
-                        backgroundImage: preset.imageUrl
-                          ? `url(${preset.imageUrl})`
-                          : preset.gradient,
-                      }}
-                    />
-                    <p className="mt-1.5 text-[11px] font-medium truncate">
-                      {preset.label}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            <input
-              type="url"
-              aria-label="Custom cover image URL"
-              placeholder="Or paste cover image URL (https://...)"
-              value={coverUrl.startsWith("data:") ? "" : coverUrl}
-              onChange={(e) => {
-                setCoverUrl(e.target.value);
-                setErrors((prev) => ({ ...prev, coverUrl: undefined }));
-              }}
-              className="w-full h-10 rounded-xl border border-[#203B35]/15 bg-[#F6F3EB]/75 px-3.5 text-[13.5px] text-[#282B2A] focus:bg-[#FAF8F3] focus:outline-none focus:ring-2 focus:ring-[#9DB5A5]"
-            />
             {errors.coverUrl && (
               <p className="flex items-center gap-1.5 text-[12px] text-[#9F311D]">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
@@ -404,7 +343,7 @@ export function EditProfileModal({
             )}
           </div>
 
-          {/* 3. Profile Picture & Presets */}
+          {/* 3. Profile Picture */}
           <div className="space-y-3 pt-2 border-t border-[#203B35]/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#203B35]">
@@ -429,43 +368,6 @@ export function EditProfileModal({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {AVATAR_PRESETS.map((preset) => {
-                const isSelected =
-                  (preset.imageUrl === null && !avatarUrl.trim()) ||
-                  (preset.imageUrl !== null && avatarUrl === preset.imageUrl);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setAvatarUrl(preset.imageUrl ?? "");
-                      setErrors((prev) => ({ ...prev, avatarUrl: undefined }));
-                    }}
-                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[12px] transition-colors ${
-                      isSelected
-                        ? "border-[#203B35] bg-[#203B35] text-[#F6F3EB]"
-                        : "border-[#203B35]/15 bg-[#F6F3EB] text-[#282B2A] hover:border-[#203B35]/35"
-                    }`}
-                  >
-                    {isSelected && <Check className="h-3 w-3 text-[#9DB5A5]" />}
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <input
-              type="url"
-              aria-label="Custom profile picture URL"
-              placeholder="Or paste avatar image URL (https://...)"
-              value={avatarUrl.startsWith("data:") ? "" : avatarUrl}
-              onChange={(e) => {
-                setAvatarUrl(e.target.value);
-                setErrors((prev) => ({ ...prev, avatarUrl: undefined }));
-              }}
-              className="w-full h-10 rounded-xl border border-[#203B35]/15 bg-[#F6F3EB]/75 px-3.5 text-[13.5px] text-[#282B2A] focus:bg-[#FAF8F3] focus:outline-none focus:ring-2 focus:ring-[#9DB5A5]"
-            />
             {errors.avatarUrl && (
               <p className="flex items-center gap-1.5 text-[12px] text-[#9F311D]">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />

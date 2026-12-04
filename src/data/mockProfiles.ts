@@ -55,6 +55,8 @@ export interface ProjectGalleryAsset {
   caption?: string;
   youtubeId?: string;
   soundCloudUrl?: string;
+  assetId?: string;
+  downloadUrl?: string | null;
   isCover?: boolean;
 }
 

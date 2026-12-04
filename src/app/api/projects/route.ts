@@ -6,6 +6,12 @@ import { validateCategoryMetadata } from "@/lib/validations/category-metadata";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { recordCommunityActivity } from "@/lib/activity";
 import {
+  buildSanitizedProjectMetadata,
+  hydrateProjectMediaForViewer,
+  resolveProjectPublicationAndVisibility,
+  syncProjectShowcaseAssets,
+} from "@/lib/project-backend";
+import {
   ActivityType,
   CollaboratorRole,
   InvitationStatus,
@@ -25,6 +31,7 @@ export async function GET(req: NextRequest) {
     const statusParam = searchParams.get("status") as ProjectStatus | null;
     const categoryParam = searchParams.get("category");
     const roleParam = searchParams.get("role") as CollaboratorRole | null;
+    const publicationParam = searchParams.get("publicationStatus");
 
     // Find all projects where user is owner or an accepted collaborator
     const projects = await prisma.project.findMany({
@@ -57,6 +64,11 @@ export async function GET(req: NextRequest) {
               },
           statusParam ? { status: statusParam } : {},
           categoryParam ? { category: categoryParam } : {},
+          publicationParam === "Draft"
+            ? { visibility: Visibility.Private }
+            : publicationParam === "Published"
+            ? { visibility: { not: Visibility.Private } }
+            : {},
         ],
       },
       include: {
@@ -81,6 +93,9 @@ export async function GET(req: NextRequest) {
             },
           },
         },
+        assets: {
+          orderBy: { createdAt: "desc" },
+        },
         projectTags: {
           include: {
             tag: true,
@@ -98,22 +113,29 @@ export async function GET(req: NextRequest) {
       orderBy: { updatedAt: "desc" },
     });
 
-    // Format output with the user's role on each project
-    const formatted = projects.map((p) => {
-      let role: CollaboratorRole = CollaboratorRole.Collaborator;
-      if (p.creatorId === user.id) {
-        role = CollaboratorRole.Owner;
-      } else {
-        const membership = p.collaborators.find((c) => c.userId === user.id && c.acceptedAt !== null);
-        if (membership) role = membership.role;
-      }
+    // Format output with the user's role on each project and signed media URLs
+    const formatted = await Promise.all(
+      projects.map(async (p) => {
+        let role: CollaboratorRole = CollaboratorRole.Collaborator;
+        if (p.creatorId === user.id) {
+          role = CollaboratorRole.Owner;
+        } else {
+          const membership = p.collaborators.find(
+            (c) => c.userId === user.id && c.acceptedAt !== null
+          );
+          if (membership) role = membership.role;
+        }
 
-      return {
-        ...p,
-        userRole: role,
-        tags: p.projectTags.map((pt) => pt.tag.name),
-      };
-    });
+        const hydrated = await hydrateProjectMediaForViewer(p, { isMember: true });
+        return {
+          ...hydrated,
+          userRole: role,
+          tags: Array.isArray(p.projectTags)
+            ? p.projectTags.map((pt) => pt.tag.name)
+            : [],
+        };
+      })
+    );
 
     return apiSuccess(formatted);
   } catch (error) {
@@ -121,7 +143,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/projects - Create a new project with hybrid metadata
+// POST /api/projects - Create a new project with hybrid metadata & showcase assets
 export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentUser();
@@ -132,9 +154,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const validatedData = CreateProjectSchema.parse(body);
 
+    const pubState = resolveProjectPublicationAndVisibility(validatedData);
+    const cleanMetadata = buildSanitizedProjectMetadata(validatedData, {}, pubState);
+
     // Validate category-specific metadata using appropriate schema
-    if (validatedData.metadata && Object.keys(validatedData.metadata).length > 0) {
-      const metaResult = validateCategoryMetadata(validatedData.category, validatedData.metadata);
+    if (Object.keys(cleanMetadata).length > 0) {
+      const metaResult = validateCategoryMetadata(validatedData.category, cleanMetadata);
       if (!metaResult.success) {
         return apiError(
           "VALIDATION_ERROR",
@@ -145,7 +170,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Execute in transaction: create project, assign tags, add creator to collaborators join table
+    // Execute in transaction: create project, link showcase assets, assign tags, add creator as Owner
     const project = await prisma.$transaction(async (tx) => {
       const newProject = await tx.project.create({
         data: {
@@ -154,8 +179,8 @@ export async function POST(req: NextRequest) {
           description: validatedData.description?.trim() || null,
           category: validatedData.category.trim(),
           status: validatedData.status,
-          visibility: validatedData.visibility,
-          metadata: validatedData.metadata || {},
+          visibility: pubState.visibility,
+          metadata: cleanMetadata,
         },
       });
 
@@ -169,6 +194,15 @@ export async function POST(req: NextRequest) {
           status: InvitationStatus.Accepted,
           acceptedAt: new Date(),
         },
+      });
+
+      await syncProjectShowcaseAssets(tx, {
+        projectId: newProject.id,
+        creatorId: user.id,
+        isPublished: pubState.isPublished,
+        visibility: pubState.visibility,
+        metadata: cleanMetadata,
+        showcaseAssetIds: validatedData.showcaseAssetIds,
       });
 
       // Record community activity ONLY if the project is created as Public
@@ -217,17 +251,31 @@ export async function POST(req: NextRequest) {
           },
         },
         collaborators: true,
+        assets: {
+          orderBy: { createdAt: "desc" },
+        },
+        versions: {
+          orderBy: { versionNumber: "desc" },
+          include: { assets: true },
+        },
         projectTags: {
           include: { tag: true },
+        },
+        _count: {
+          select: { assets: true, versions: true, comments: true, likes: true },
         },
       },
     });
 
+    const hydrated = fullProject
+      ? await hydrateProjectMediaForViewer(fullProject, { isMember: true })
+      : project;
+
     return apiSuccess(
       {
-        ...fullProject,
+        ...hydrated,
         userRole: CollaboratorRole.Owner,
-        tags: fullProject?.projectTags.map((pt) => pt.tag.name) || [],
+        tags: fullProject?.projectTags?.map((pt) => pt.tag.name) || [],
       },
       201
     );

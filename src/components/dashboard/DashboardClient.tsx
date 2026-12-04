@@ -27,7 +27,9 @@ import {
   PublishPostModal,
   CreateServiceModal,
   BookingDetailModal,
+  type PendingProjectUploads,
 } from "./DashboardModals";
+import { uploadProjectAsset } from "@/lib/features/assets";
 import { AlternativeTimeModal } from "./AlternativeTimeModal";
 import { BookingMessagingModal } from "./BookingMessagingModal";
 import { openIdeaMessenger, openBookingMessenger } from "@/lib/centralizedMessaging";
@@ -247,28 +249,159 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   // =========================================================================
   // Handlers for Projects
   // =========================================================================
-  const handleCreateOrUpdateProject = async (proj: ProfileProjectItem) => {
+  const handleCreateOrUpdateProject = async (
+    proj: ProfileProjectItem,
+    pendingUploads?: PendingProjectUploads
+  ) => {
     if (isAuthenticated) {
+      const isExisting =
+        isUuid(proj.id) && projects.some((p) => p.id === proj.id);
+      const pendingGallery = pendingUploads?.galleryFiles || {};
+      const hasPendingFiles =
+        Boolean(pendingUploads?.coverFile) ||
+        Object.keys(pendingGallery).length > 0;
+
+      const basePayload = mapProfileProjectToApiPayload(proj);
+
+      let targetProjectId = proj.id;
+      let createdTempProjectId: string | null = null;
+      let latestServerProject: any = null;
+
       try {
-        const isExisting = isUuid(proj.id) && projects.some((p) => p.id === proj.id);
-        const payload = mapProfileProjectToApiPayload(proj);
-        const res = await fetch(
-          isExisting ? `/api/projects/${proj.id}` : "/api/projects",
-          {
-            method: isExisting ? "PATCH" : "POST",
+        // Step 1: Ensure project record exists in Postgres before uploading any pending files
+        if (!isExisting) {
+          const initialPayload = hasPendingFiles
+            ? {
+                ...basePayload,
+                visibility: "Private" as const,
+                isPublished: false,
+                publicationStatus: "Draft" as const,
+              }
+            : basePayload;
+
+          const createRes = await fetch("/api/projects", {
+            method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(initialPayload),
+          });
+          const createJson = await createRes.json();
+          if (!createRes.ok) {
+            const msg =
+              createJson?.error?.message || "Unable to save project.";
+
+            throw new Error(msg);
           }
-        );
-        const json = await res.json();
-        if (!res.ok) {
-          showToast(
-            "Project Save Failed",
-            json?.error?.message || "Unable to save project."
-          );
-          return;
+          latestServerProject = createJson.data;
+          targetProjectId = createJson.data.id;
+          if (hasPendingFiles) createdTempProjectId = targetProjectId;
+        } else if (!hasPendingFiles) {
+          const patchRes = await fetch(`/api/projects/${proj.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(basePayload),
+          });
+          const patchJson = await patchRes.json();
+          if (!patchRes.ok) {
+            const msg =
+              patchJson?.error?.message || "Unable to update project.";
+
+            throw new Error(msg);
+          }
+          latestServerProject = patchJson.data;
         }
-        const saved = mapDbProjectToProfileProject(json.data);
+
+        // Step 2: Upload pending files directly to Supabase Storage
+        if (hasPendingFiles) {
+          const uploadedByTempId = new Map<
+            string,
+            Awaited<ReturnType<typeof uploadProjectAsset>>
+          >();
+
+          for (const [tempId, file] of Object.entries(pendingGallery)) {
+            const uploaded = await uploadProjectAsset(targetProjectId, file);
+            uploadedByTempId.set(tempId, uploaded);
+          }
+
+          let nextCoverAssetId =
+            typeof basePayload.coverAssetId === "string"
+              ? basePayload.coverAssetId
+              : undefined;
+          let nextCoverUrl: string | null | undefined = basePayload.coverUrl;
+
+          if (pendingUploads?.coverFile) {
+            const matchedTempUpload = pendingUploads.coverPendingTempId
+              ? uploadedByTempId.get(pendingUploads.coverPendingTempId)
+              : undefined;
+            const uploadedCover =
+              matchedTempUpload ||
+              (await uploadProjectAsset(
+                targetProjectId,
+                pendingUploads.coverFile
+              ));
+            nextCoverAssetId = uploadedCover.id;
+            nextCoverUrl = uploadedCover.downloadUrl || null;
+          }
+
+          const finalGallery = (proj.galleryAssets || [])
+            .map((item, idx) => {
+              const uploaded = uploadedByTempId.get(item.id);
+              if (uploaded) {
+                return {
+                  id: uploaded.id,
+                  assetId: uploaded.id,
+                  mediaType: item.mediaType,
+                  fileName: uploaded.fileName,
+                  fileSize: uploaded.fileSize,
+                  mimeType: uploaded.mimeType,
+                  mediaUrl: uploaded.downloadUrl || undefined,
+                  downloadUrl: uploaded.downloadUrl || undefined,
+                  caption: item.caption,
+                  isCover: item.isCover || (pendingUploads?.coverPendingTempId ? item.id === pendingUploads.coverPendingTempId : false),
+                  order: idx,
+                };
+              }
+              if (
+                item.mediaUrl?.startsWith("blob:") ||
+                item.mediaUrl?.startsWith("data:")
+              ) {
+                return null;
+              }
+              return { ...item, order: idx };
+            })
+            .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+          const finalizePayload = {
+            ...basePayload,
+            coverAssetId: nextCoverAssetId,
+            previewAssetId: nextCoverAssetId,
+            coverUrl: nextCoverUrl,
+            galleryAssets: finalGallery,
+            metadata: {
+              ...basePayload.metadata,
+              coverAssetId: nextCoverAssetId,
+              previewAssetId: nextCoverAssetId,
+              coverUrl: nextCoverUrl,
+              galleryAssets: finalGallery,
+            },
+          };
+
+          const finalPatchRes = await fetch(`/api/projects/${targetProjectId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(finalizePayload),
+          });
+          const finalPatchJson = await finalPatchRes.json();
+          if (!finalPatchRes.ok) {
+            const msg =
+              finalPatchJson?.error?.message ||
+              "Unable to finalize uploaded media.";
+
+            throw new Error(msg);
+          }
+          latestServerProject = finalPatchJson.data;
+        }
+
+        const saved = mapDbProjectToProfileProject(latestServerProject);
         setProjects((prev) => {
           const next = isExisting
             ? prev.map((p) => (p.id === saved.id ? saved : p))
@@ -288,9 +421,20 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
         );
         refreshDashboard();
         return;
-      } catch {
-        showToast("Error", "Failed to sync project with server.");
-        return;
+      } catch (err) {
+        if (createdTempProjectId) {
+          try {
+            await fetch(`/api/projects/${createdTempProjectId}`, { method: "DELETE" });
+          } catch {
+            // Best-effort rollback of temporary project if media upload or finalize failed
+          }
+        }
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to sync project with server.";
+        showToast("Project Save Failed", msg);
+        throw err instanceof Error ? err : new Error(msg);
       }
     }
 

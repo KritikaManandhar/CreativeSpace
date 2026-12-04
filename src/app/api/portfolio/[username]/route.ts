@@ -6,6 +6,7 @@ import {
   getConnectionPairKey,
 } from "@/lib/social-privacy";
 import { formatActivitySummary, resolveSafePublicFeedPreview } from "@/lib/activity";
+import { hydrateProjectMediaForViewer } from "@/lib/project-backend";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { ConnectionStatus, InvitationStatus, VersionStatus, Visibility } from "@prisma/client";
 
@@ -49,6 +50,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
               include: {
                 project: {
                   include: {
+                    versions: {
+                      where: {
+                        status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+                      },
+                      select: { id: true, versionNumber: true, status: true },
+                      orderBy: { versionNumber: "desc" },
+                    },
                     assets: {
                       where: {
                         version: {
@@ -62,10 +70,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                         fileName: true,
                         mimeType: true,
                         fileSize: true,
+                        storagePath: true,
                         thumbnailPath: true,
                         createdAt: true,
+                        version: {
+                          select: { id: true, status: true },
+                        },
                       },
-                      take: 4,
+                      take: 12,
                       orderBy: { createdAt: "desc" },
                     },
                     projectTags: {
@@ -166,18 +178,32 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       }
     );
 
-    // Filter projects to only include Public visibility (Privacy guarantee per PRIV-1 & TRD §32)
-    const publicShowcaseProjects = (user.portfolio?.portfolioProjects || [])
-      .filter((pp) => pp.project.visibility === Visibility.Public)
-      .map((pp) => ({
-        id: pp.id,
-        featured: pp.featured,
-        displayOrder: pp.displayOrder,
-        project: {
-          ...pp.project,
-          tags: pp.project.projectTags.map((pt) => pt.tag.name),
-        },
-      }));
+    // Filter projects to only include Public visibility & non-Draft showcase status
+    const publicShowcaseProjects = await Promise.all(
+      (user.portfolio?.portfolioProjects || [])
+        .filter((pp) => {
+          const meta = (pp.project.metadata || {}) as Record<string, any>;
+          return (
+            pp.project.visibility === Visibility.Public &&
+            meta.publicationStatus !== "Draft" &&
+            meta.isPublished !== false
+          );
+        })
+        .map(async (pp) => {
+          const hydrated = await hydrateProjectMediaForViewer(pp.project, {
+            isMember: false,
+          });
+          return {
+            id: pp.id,
+            featured: pp.featured,
+            displayOrder: pp.displayOrder,
+            project: {
+              ...hydrated,
+              tags: pp.project.projectTags.map((pt) => pt.tag.name),
+            },
+          };
+        })
+    );
 
     // Additional enriched public data: All Public Projects, Public Collaborations, Creator Posts
     let allProjects: any[] = [];
@@ -203,16 +229,29 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             },
             assets: {
               where: {
-                thumbnailPath: { not: null },
+                OR: [
+                  {
+                    version: {
+                      status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+                    },
+                  },
+                  { versionId: null },
+                ],
               },
               select: {
                 id: true,
                 versionId: true,
+                storagePath: true,
                 thumbnailPath: true,
                 mimeType: true,
                 fileName: true,
+                fileSize: true,
+                createdAt: true,
+                version: {
+                  select: { id: true, status: true },
+                },
               },
-              take: 6,
+              take: 12,
               orderBy: { createdAt: "desc" },
             },
             projectTags: {
@@ -236,32 +275,67 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           orderBy: { createdAt: "desc" },
         });
 
-        allProjects = foundProjects.map((p: any) => {
-          const previewImg = resolveSafePublicFeedPreview(p) || p.assets?.[0]?.thumbnailPath || null;
-          return {
-            id: p.id,
-            title: p.title,
-            description: p.description,
-            category: p.category,
-            status: p.status,
-            metadata: p.metadata,
-            createdAt: p.createdAt,
-            updatedAt: p.updatedAt,
-            coverUrl: previewImg,
-            previewImageUrl: previewImg,
-            tags: p.projectTags?.map((pt: any) => pt.tag.name) || [],
-            versionCount: p._count?.versions || p.versions?.length || 0,
-            latestVersion: p.versions?.[0] || null,
-            likeCount: p._count?.likes || 0,
-            commentCount: p._count?.comments || 0,
-            hasLiked: Array.isArray(p.likes) && p.likes.length > 0,
-            collaborators: (p.collaborators || []).map((c: any) => ({
-              id: c.id,
-              role: c.role,
-              user: c.user,
-            })),
-          };
-        });
+        allProjects = await Promise.all(
+          foundProjects
+            .filter((p: any) => {
+              const meta = (p.metadata || {}) as Record<string, any>;
+              return meta.publicationStatus !== "Draft" && meta.isPublished !== false;
+            })
+            .map(async (p: any) => {
+              const hydrated = await hydrateProjectMediaForViewer(p, {
+                isMember: false,
+              });
+              const meta = (hydrated.metadata || {}) as Record<string, any>;
+              const previewImg =
+                meta.coverUrl ||
+                resolveSafePublicFeedPreview(hydrated) ||
+                hydrated.assets?.[0]?.downloadUrl ||
+                hydrated.assets?.[0]?.thumbnailPath ||
+                null;
+              return {
+                id: hydrated.id,
+                title: hydrated.title,
+                description: hydrated.description,
+                category: hydrated.category,
+                status: hydrated.status,
+                visibility: hydrated.visibility,
+                isPublished: true,
+                metadata: meta,
+                createdAt: hydrated.createdAt,
+                updatedAt: hydrated.updatedAt,
+                coverUrl: previewImg,
+                previewImageUrl: previewImg,
+                galleryAssets: Array.isArray(meta.galleryAssets)
+                  ? meta.galleryAssets
+                  : [],
+                externalUrl:
+                  meta.externalUrl || meta.deployedUrl || meta.projectUrl || undefined,
+                externalUrlLabel: meta.externalUrlLabel || undefined,
+                youtubeUrl: meta.youtubeUrl || undefined,
+                soundCloudUrl: meta.soundCloudUrl || undefined,
+                deployedUrl: meta.deployedUrl || meta.externalUrl || undefined,
+                tools: Array.isArray(meta.tools) ? meta.tools : [],
+                skills: Array.isArray(meta.skills) ? meta.skills : [],
+                contributors: Array.isArray(meta.contributors)
+                  ? meta.contributors
+                  : [],
+                assets: hydrated.assets,
+                tags: hydrated.projectTags?.map((pt: any) => pt.tag.name) || [],
+                versionCount:
+                  hydrated._count?.versions || hydrated.versions?.length || 0,
+                latestVersion: hydrated.versions?.[0] || null,
+                likeCount: hydrated._count?.likes || 0,
+                commentCount: hydrated._count?.comments || 0,
+                hasLiked:
+                  Array.isArray(hydrated.likes) && hydrated.likes.length > 0,
+                collaborators: (hydrated.collaborators || []).map((c: any) => ({
+                  id: c.id,
+                  role: c.role,
+                  user: c.user,
+                })),
+              };
+            })
+        );
       } catch {
         // Safe fallback in test harnesses
       }

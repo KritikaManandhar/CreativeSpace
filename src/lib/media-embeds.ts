@@ -166,7 +166,7 @@ export function resolveProjectPreviewMedia(project: {
   metadata?: Record<string, unknown> | null;
   galleryAssets?: Array<{
     mediaType?: string;
-    mediaUrl?: string;
+    mediaUrl?: string; downloadUrl?: string | null; isCover?: boolean;
     posterUrl?: string;
   }>;
 }): ProjectPreviewMediaInfo {
@@ -235,6 +235,23 @@ export function resolveProjectPreviewMedia(project: {
   // Cover image determination
   const rawCover = project.coverUrl?.trim() || null;
   const isDefault = isDefaultPlaceholderCover(rawCover);
+  const galleryCoverUrl =
+    (Array.isArray(project.galleryAssets)
+      ? project.galleryAssets.find(
+          (a) =>
+            a?.isCover &&
+            a?.mediaType === "image" &&
+            typeof (a?.mediaUrl || a?.downloadUrl) === "string" &&
+            !isDefaultPlaceholderCover(a?.mediaUrl || a?.downloadUrl)
+        ) ||
+        project.galleryAssets.find(
+          (a) =>
+            a?.mediaType === "image" &&
+            typeof (a?.mediaUrl || a?.downloadUrl) === "string" &&
+            !isDefaultPlaceholderCover(a?.mediaUrl || a?.downloadUrl)
+        )
+      : undefined) || null;
+  const resolvedGalleryCover = galleryCoverUrl?.mediaUrl || galleryCoverUrl?.downloadUrl || null;
 
   let finalCoverUrl: string | null = rawCover;
   let isYouTubeThumbnail = false;
@@ -247,7 +264,7 @@ export function resolveProjectPreviewMedia(project: {
     // Creator provided a YouTube video without a custom cover -> use YouTube thumbnail!
     finalCoverUrl = getYouTubeThumbnail(youtubeId, "hq");
     isYouTubeThumbnail = true;
-  } else if (rawCover) {
+  } else if (resolvedGalleryCover) { finalCoverUrl = resolvedGalleryCover; } else if (rawCover) {
     // Keep preset cover
     finalCoverUrl = rawCover;
   } else if (isAudioDiscipline || hasOnlyAudioAssets) {

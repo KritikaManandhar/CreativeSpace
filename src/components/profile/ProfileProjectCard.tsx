@@ -60,6 +60,7 @@ export interface ProfileDisplayProject {
   coverAlt: string;
   tags: string[];
   tools: string[];
+  skills?: string[];
   updatedAt: string;
   createdAt?: string;
   metadata?: Record<string, unknown> | null;

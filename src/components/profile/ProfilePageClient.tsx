@@ -81,7 +81,7 @@ function resolveProfileProjects(
   username: string,
   initialPortfolio?: InitialCreatorPortfolioData | null
 ): ProfileDisplayProject[] {
-  if (initialPortfolio?.foundInDb && initialPortfolio.projects.length > 0) {
+  if (initialPortfolio?.foundInDb) {
     return initialPortfolio.projects;
   }
   const stored = getStoredProjects(username);

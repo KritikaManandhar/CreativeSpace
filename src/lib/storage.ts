@@ -54,6 +54,8 @@ export const ALLOWED_MIME_TYPES = [
   "application/zip",
   "application/x-zip-compressed",
   "application/json",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
 export class SupabaseStorageService implements StorageService {
@@ -113,9 +115,25 @@ export class SupabaseStorageService implements StorageService {
     const storagePath = buildSafeProjectStoragePath(projectId, fileName);
 
     // 5. Request signed upload URL with upsert: false to prevent overwriting existing objects
-    const { data, error } = await supabaseAdmin.storage
+    let { data, error } = await supabaseAdmin.storage
       .from(this.bucket)
       .createSignedUploadUrl(storagePath, { upsert: false });
+
+    // Auto-create private bucket on first upload if it does not exist yet
+    if (error && /bucket not found|not found/i.test(error.message || "")) {
+      const { error: bucketErr } = await supabaseAdmin.storage.createBucket(this.bucket, {
+        public: false,
+        fileSizeLimit: MAX_UPLOAD_SIZE_BYTES,
+        allowedMimeTypes: ALLOWED_MIME_TYPES,
+      });
+      if (!bucketErr || /already exists/i.test(bucketErr.message || "")) {
+        const retry = await supabaseAdmin.storage
+          .from(this.bucket)
+          .createSignedUploadUrl(storagePath, { upsert: false });
+        data = retry.data;
+        error = retry.error;
+      }
+    }
 
     if (error || !data) {
       console.error("Supabase Storage Upload URL Error:", error?.message || error);
@@ -151,6 +169,14 @@ export class SupabaseStorageService implements StorageService {
     }
 
     return data.signedUrl;
+  }
+
+  async tryGetSignedDownloadUrl(storagePath: string, expiresIn = 3600): Promise<string | null> {
+    try {
+      return await this.getSignedDownloadUrl(storagePath, expiresIn);
+    } catch {
+      return null;
+    }
   }
 
   getPublicUrl(_storagePath: string): string {

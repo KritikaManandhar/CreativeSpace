@@ -69,10 +69,19 @@ import type {
 /* 1. STRUCTURED PROJECT CREATOR & MANAGEMENT MODAL                          */
 /* ========================================================================= */
 
+export interface PendingProjectUploads {
+  coverFile?: File | null;
+  galleryFiles?: Record<string, File>;
+  coverPendingTempId?: string | null;
+}
+
 export interface CreateProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (project: ProfileProjectItem) => void;
+  onSubmit: (
+    project: ProfileProjectItem,
+    pendingUploads?: PendingProjectUploads
+  ) => Promise<void> | void;
   onDelete?: (projectId: string) => void;
   initialProject?: ProfileProjectItem | null;
 }
@@ -91,13 +100,6 @@ const DISCIPLINE_OPTIONS = [
   "Mixed Media",
 ];
 
-const COVER_PRESETS = [
-  { label: "Botanical Illustration", url: "/images/landing/artwork-illustration.jpg" },
-  { label: "Astral Motion", url: "/images/landing/artwork-animation.jpg" },
-  { label: "Ceramics & Glaze", url: "/images/landing/artwork-ceramics.jpg" },
-  { label: "3D Abstract Study", url: "/images/landing/artwork-3d.jpg" },
-];
-
 export function CreateProjectModal({
   isOpen,
   onClose,
@@ -114,7 +116,7 @@ export function CreateProjectModal({
   const [title, setTitle] = useState("");
   const [discipline, setDiscipline] = useState("Illustration");
   const [description, setDescription] = useState("");
-  const [coverUrl, setCoverUrl] = useState("/images/landing/artwork-illustration.jpg");
+  const [coverUrl, setCoverUrl] = useState("");
   const [coverAlt, setCoverAlt] = useState("");
   const [versionTag, setVersionTag] = useState("v1.0 · Initial Release");
 
@@ -163,6 +165,14 @@ export function CreateProjectModal({
   const [contribUrlLabel, setContribUrlLabel] = useState("");
 
   // Form error message
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [coverAssetId, setCoverAssetId] = useState<string | undefined>(undefined);
+  const [coverPendingTempId, setCoverPendingTempId] = useState<string | null>(null);
+  const [pendingGalleryFiles, setPendingGalleryFiles] = useState<Record<string, File>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<
+    "draft" | "publish" | "save" | null
+  >(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
   // Sync state whenever initialProject changes or modal re-opens
@@ -174,9 +184,20 @@ export function CreateProjectModal({
       setTitle(initialProject.title || "");
       setDiscipline(initialProject.discipline || "Illustration");
       setDescription(initialProject.description || "");
-      setCoverUrl(initialProject.coverUrl || "/images/landing/artwork-illustration.jpg");
+      setCoverUrl(
+        initialProject.coverUrl && !isDefaultPlaceholderCover(initialProject.coverUrl)
+          ? initialProject.coverUrl
+          : ""
+      );
       setCoverAlt(initialProject.coverAlt || initialProject.title || "");
       setVersionTag(initialProject.versionTag || "v1.0 · Initial Release");
+      setCoverAssetId(
+        typeof meta.coverAssetId === "string"
+          ? meta.coverAssetId
+          : typeof meta.previewAssetId === "string"
+          ? meta.previewAssetId
+          : undefined
+      );
 
       setFullDescription(
         initialProject.fullDescription || (meta.fullDescription as string) || ""
@@ -262,7 +283,7 @@ export function CreateProjectModal({
       setTitle("");
       setDiscipline("Illustration");
       setDescription("");
-      setCoverUrl("/images/landing/artwork-illustration.jpg");
+      setCoverUrl("");
       setCoverAlt("");
       setVersionTag("v1.0 · Initial Spark");
       setFullDescription("");
@@ -270,15 +291,16 @@ export function CreateProjectModal({
       setObjectives("");
       setCreativeApproach("");
       setGalleryAssets([]);
-      setSkills(["Botanical Study", "Color Grading"]);
-      setTools(["Procreate", "Cotton Rag 300gsm"]);
+      setSkills([]);
+      setTools([]);
       setProjectType("Personal");
       setStatus("InProgress");
-      setStyle("Botanical & Celestial");
+      setStyle("");
       setDuration("");
       setCompletionDate("");
-      setCanvasDimensions("3840 × 2160 px");
-      setColorProfile("Display P3");
+      setCanvasDimensions("");
+      setColorProfile("");
+      setCoverAssetId(undefined);
       setExternalUrl("");
       setExternalUrlLabel("");
       setYoutubeUrl("");
@@ -287,31 +309,51 @@ export function CreateProjectModal({
       setTempSoundCloudInput("");
       setContributors([]);
     }
+    setPendingCoverFile(null);
+    setCoverPendingTempId(null);
+    setPendingGalleryFiles({});
+    setIsSubmitting(false);
+    setSubmittingAction(null);
     setErrorNotice(null);
     setActiveTab("basic");
   }, [isOpen, initialProject]);
 
   if (!isOpen) return null;
 
-  // File upload reader for custom cover image
+  // Upload handler for custom cover image (queued for Supabase Storage upload)
   const handleCoverFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result;
-      if (typeof result === "string") {
-        setCoverUrl(result);
-        if (!coverAlt) setCoverAlt(file.name.replace(/\.[^/.]+$/, ""));
-      }
-    };
-    reader.readAsDataURL(file);
+    if (!file.type.startsWith("image/")) {
+      setErrorNotice("Cover image must be a valid image file (PNG, JPEG, WebP, GIF, or SVG).");
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setCoverUrl(objectUrl);
+    setPendingCoverFile(file);
+    setCoverAssetId(undefined);
+    setCoverPendingTempId(null);
+    if (!coverAlt) setCoverAlt(file.name.replace(/\.[^/.]+$/, ""));
+    setErrorNotice(null);
   };
 
   // Set an asset or YouTube thumbnail as project cover
   const handleSetAsCover = (asset: ProjectGalleryAsset) => {
     if (asset.mediaType === "image" && asset.mediaUrl) {
       setCoverUrl(asset.mediaUrl);
+      if (asset.assetId) {
+        setCoverAssetId(asset.assetId);
+        setPendingCoverFile(null);
+        setCoverPendingTempId(null);
+      } else if (pendingGalleryFiles[asset.id]) {
+        setPendingCoverFile(pendingGalleryFiles[asset.id]);
+        setCoverPendingTempId(asset.id);
+        setCoverAssetId(undefined);
+      } else {
+        setCoverAssetId(undefined);
+        setPendingCoverFile(null);
+        setCoverPendingTempId(null);
+      }
       if (!coverAlt) setCoverAlt(asset.fileName);
     } else if (asset.mediaType === "video") {
       const yId = asset.youtubeId || extractYouTubeId(asset.mediaUrl);
@@ -320,6 +362,9 @@ export function CreateProjectModal({
         : asset.posterUrl;
       if (thumb) {
         setCoverUrl(thumb);
+        setCoverAssetId(undefined);
+        setPendingCoverFile(null);
+        setCoverPendingTempId(null);
         if (!coverAlt) setCoverAlt(`${title.trim() || "Video"} YouTube cover`);
       }
     }
@@ -347,9 +392,11 @@ export function CreateProjectModal({
     setYoutubeUrl(raw);
     setTempYouTubeInput("");
 
-    // If current cover is default placeholder, automatically set this YouTube thumbnail as cover
     if (!coverUrl || isDefaultPlaceholderCover(coverUrl)) {
       setCoverUrl(thumb);
+      setCoverAssetId(undefined);
+      setPendingCoverFile(null);
+      setCoverPendingTempId(null);
       if (!coverAlt) setCoverAlt(`${title.trim() || "Video"} YouTube cover`);
     }
     setErrorNotice(null);
@@ -412,34 +459,41 @@ export function CreateProjectModal({
     if (!file) return;
 
     let inferredType: ProjectGalleryAsset["mediaType"] = "image";
+    const lowerName = file.name.toLowerCase();
     if (file.type.startsWith("video/")) inferredType = "video";
     else if (file.type.startsWith("audio/")) inferredType = "audio";
     else if (
       file.type === "application/pdf" ||
-      file.name.endsWith(".pdf") ||
-      file.name.endsWith(".zip") ||
-      file.name.endsWith(".json") ||
-      file.name.endsWith(".md")
+      file.type === "application/msword" ||
+      file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      lowerName.endsWith(".pdf") ||
+      lowerName.endsWith(".doc") ||
+      lowerName.endsWith(".docx") ||
+      lowerName.endsWith(".zip") ||
+      lowerName.endsWith(".json") ||
+      lowerName.endsWith(".md") ||
+      lowerName.endsWith(".txt") ||
+      lowerName.endsWith(".csv")
     ) {
       inferredType = "document";
+    } else if (!file.type.startsWith("image/")) {
+      setErrorNotice("Unsupported file type. Upload images, PDFs, Word documents, ZIP archives, JSON, or Markdown files.");
+      return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result;
-      if (typeof result === "string") {
-        const newAsset: ProjectGalleryAsset = {
-          id: `asset-${Date.now()}`,
-          mediaType: inferredType,
-          fileName: file.name,
-          mediaUrl: result,
-          fileSize: file.size,
-          mimeType: file.type || "application/octet-stream",
-        };
-        setGalleryAssets((prev) => [...prev, newAsset]);
-      }
+    const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const objectUrl = URL.createObjectURL(file);
+    setPendingGalleryFiles((prev) => ({ ...prev, [tempId]: file }));
+    const newAsset: ProjectGalleryAsset = {
+      id: tempId,
+      mediaType: inferredType,
+      fileName: file.name,
+      mediaUrl: objectUrl,
+      fileSize: file.size,
+      mimeType: file.type || "application/octet-stream",
     };
-    reader.readAsDataURL(file);
+    setGalleryAssets((prev) => [...prev, newAsset]);
+    setErrorNotice(null);
   };
 
   const handleMoveAsset = (index: number, direction: "up" | "down") => {
@@ -453,9 +507,22 @@ export function CreateProjectModal({
   };
 
   const handleRemoveAsset = (id: string) => {
+    const removed = galleryAssets.find((a) => a.id === id);
+    if (removed?.assetId && removed.assetId === coverAssetId) {
+      setCoverAssetId(undefined);
+    }
+    if (coverPendingTempId === id) {
+      setCoverPendingTempId(null);
+      setPendingCoverFile(null);
+    }
+    setPendingGalleryFiles((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setGalleryAssets((prev) => prev.filter((a) => a.id !== id));
   };
-
   // Skills & Tools tag handlers
   const handleAddSkill = () => {
     const val = skillInput.trim();
@@ -501,7 +568,11 @@ export function CreateProjectModal({
   };
 
   // Save / Publish submit handler
-  const handleSaveProject = (isPublished: boolean) => {
+  const handleSaveProject = async (
+    isPublished: boolean,
+    action?: "draft" | "publish" | "save"
+  ) => {
+    if (isSubmitting) return;
     if (!title.trim()) {
       setErrorNotice("Please provide a project title before saving.");
       setActiveTab("basic");
@@ -515,6 +586,22 @@ export function CreateProjectModal({
       year: "numeric",
     });
 
+    const existingMeta = (initialProject?.metadata || {}) as Record<string, unknown>;
+    const {
+      software: existingSoftware,
+      coverUrl: _existingCoverUrl,
+      coverAssetId: _existingCoverAssetId,
+      previewAssetId: _existingPreviewAssetId,
+      ...restExistingMeta
+    } = existingMeta;
+    const resolvedTools = tools.length > 0 ? tools : [];
+    const softwareString =
+      resolvedTools.length > 0
+        ? resolvedTools.join(", ")
+        : typeof existingSoftware === "string" && existingSoftware.trim()
+        ? existingSoftware.trim()
+        : undefined;
+
     const assembledProject: ProfileProjectItem = {
       id: projectId,
       title: title.trim(),
@@ -523,17 +610,28 @@ export function CreateProjectModal({
       versionTag: versionTag.trim() || "v1.0",
       status,
       featured: initialProject?.featured || false,
-      coverUrl: coverUrl.trim() || "/images/landing/artwork-illustration.jpg",
+      coverUrl: coverUrl.trim(),
       coverAlt: coverAlt.trim() || title.trim(),
-      tags: skills.length > 0 ? skills.map((s) => s.toLowerCase().replace(/\s+/g, "-")) : [discipline.toLowerCase()],
-      tools: tools.length > 0 ? tools : ["CreativeSpace Atelier"],
+      tags:
+        skills.length > 0
+          ? skills.map((s) => s.toLowerCase().replace(/\s+/g, "-"))
+          : [discipline.toLowerCase()],
+      tools: resolvedTools,
       updatedAt: "Just now",
       likeCount: initialProject?.likeCount || 0,
       commentCount: initialProject?.commentCount || 0,
       collaborators: contributors.map((c) => ({
         name: c.name,
-        username: c.username || c.name.toLowerCase().replace(/[^a-z0-9]/g, "_"),
-        initials: c.name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "CO",
+        username:
+          c.username ||
+          c.name.toLowerCase().replace(/[^a-z0-9]/g, "_"),
+        initials:
+          c.name
+            .split(" ")
+            .map((w) => w[0])
+            .join("")
+            .toUpperCase()
+            .slice(0, 2) || "CO",
         tone: "#203B35",
         accent: "#C8BDE0",
         role: c.role,
@@ -569,7 +667,9 @@ export function CreateProjectModal({
       deployedUrl: externalUrl.trim() || undefined,
       contributors,
       metadata: {
-        ...(initialProject?.metadata || {}),
+        ...restExistingMeta,
+        coverAssetId,
+        previewAssetId: coverAssetId,
         fullDescription: fullDescription.trim() || undefined,
         background: background.trim() || undefined,
         objectives: objectives.trim() || undefined,
@@ -587,17 +687,43 @@ export function CreateProjectModal({
         soundCloudUrl: soundCloudUrl.trim() || undefined,
         deployedUrl: externalUrl.trim() || undefined,
         skills,
-        tools,
-        software: tools,
+        tools: resolvedTools,
+        software: softwareString,
         galleryAssets,
         credits: contributors,
         contributors,
+        isPublished,
+        publicationStatus: isPublished ? "Published" : "Draft",
         publishedAt: isPublished ? now : undefined,
       },
     };
 
-    onSubmit(assembledProject);
-    onClose();
+    const hasPendingUploads =
+      Boolean(pendingCoverFile) || Object.keys(pendingGalleryFiles).length > 0;
+    const pendingUploads: PendingProjectUploads | undefined = hasPendingUploads
+      ? {
+          coverFile: pendingCoverFile,
+          galleryFiles: pendingGalleryFiles,
+          coverPendingTempId,
+        }
+      : undefined;
+
+    setIsSubmitting(true);
+    setSubmittingAction(action ?? (isPublished ? "publish" : "draft"));
+    setErrorNotice(null);
+    try {
+      await onSubmit(assembledProject, pendingUploads);
+      onClose();
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error && err.message
+          ? err.message
+          : "Unable to save project. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
+      setSubmittingAction(null);
+    }
   };
 
   interface NavTabItem {
@@ -615,6 +741,14 @@ export function CreateProjectModal({
     { key: "details", label: "Details", icon: Sliders },
     { key: "links", label: "Links & Credits", icon: Users, badge: contributors.length },
   ];
+
+  const isEditing = Boolean(initialProject);
+  const initialMeta = (initialProject?.metadata || {}) as Record<string, unknown>;
+  const isCurrentlyPublished =
+    isEditing &&
+    initialProject?.isPublished !== false &&
+    initialMeta.publicationStatus !== "Draft" &&
+    initialMeta.isPublished !== false;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm animate-fade-in">
@@ -756,26 +890,26 @@ export function CreateProjectModal({
 
                 {/* Preview Thumbnail */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                  <div className="relative aspect-[16/10] w-36 overflow-hidden rounded-xl border border-[#203B35]/20 bg-[#EFECE2] shrink-0">
-                    <img
-                      src={coverUrl}
-                      alt={coverAlt || title || "Cover preview"}
-                      className="h-full w-full object-cover"
-                    />
+                  <div className="relative aspect-[16/10] w-36 overflow-hidden rounded-xl border border-[#203B35]/20 bg-[#EFECE2] shrink-0 flex items-center justify-center">
+                    {coverUrl ? (
+                      <img
+                        src={coverUrl}
+                        alt={coverAlt || title || "Cover preview"}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-[#5D635F]/70 gap-1">
+                        <ImageIcon className="h-5 w-5" />
+                        <span className="text-[10px] font-mono">No Cover</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex-1 space-y-2 w-full">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={coverUrl}
-                        onChange={(e) => setCoverUrl(e.target.value)}
-                        placeholder="Image URL (or choose preset / file below)..."
-                        className="flex-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs text-[#203B35] font-mono focus:border-[#203B35] focus:outline-none"
-                      />
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#203B35]/20 bg-[#EFECE2] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#FAF8F3] transition-colors shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#203B35]/20 bg-[#EFECE2] px-3.5 py-2 text-xs font-medium text-[#203B35] hover:bg-[#FAF8F3] transition-colors shrink-0">
                         <Upload className="h-3.5 w-3.5" />
-                        <span>Upload</span>
+                        <span>{coverUrl ? "Replace Cover Image" : "Upload Cover Image"}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -783,39 +917,38 @@ export function CreateProjectModal({
                           onChange={handleCoverFileUpload}
                         />
                       </label>
+                      {coverUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoverUrl("");
+                            setCoverAssetId(undefined);
+                            setPendingCoverFile(null);
+                            setCoverPendingTempId(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#203B35]/15 bg-[#FAF8F3] px-3 py-2 text-xs font-medium text-[#5D635F] hover:text-rose-700 hover:border-rose-200 transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
                     </div>
 
-                    {/* Presets */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-[#5D635F]">Presets:</span>
-                      {COVER_PRESETS.map((preset) => (
-                        <button
-                          key={preset.url}
-                          type="button"
-                          onClick={() => setCoverUrl(preset.url)}
-                          className={`rounded-full px-2.5 py-0.5 text-[10.5px] border transition-colors ${
-                            coverUrl === preset.url
-                              ? "bg-[#203B35] text-[#FAF8F3] border-[#203B35]"
-                              : "bg-[#FAF8F3] text-[#5D635F] border-[#203B35]/15 hover:border-[#203B35]/40"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                      {youtubeUrl && extractYouTubeId(youtubeUrl) && (
+                    {youtubeUrl && extractYouTubeId(youtubeUrl) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
                             const ytThumb = getYouTubeThumbnail(youtubeUrl);
-                            if (ytThumb) setCoverUrl(ytThumb);
+                            if (ytThumb) { setCoverUrl(ytThumb); setCoverAssetId(undefined); setPendingCoverFile(null); setCoverPendingTempId(null); }
                           }}
                           className="rounded-full px-2.5 py-0.5 text-[10.5px] border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors inline-flex items-center gap-1"
                         >
                           <Film className="h-2.5 w-2.5" />
                           <span>Use YouTube Thumbnail</span>
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1713,22 +1846,52 @@ export function CreateProjectModal({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleSaveProject(false)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/25 bg-[#FAF8F3] px-4 py-2 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors shadow-sm"
-            >
-              <span>Save as Draft</span>
-            </button>
+            {(!isEditing || isCurrentlyPublished) && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => handleSaveProject(false, "draft")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/25 bg-[#FAF8F3] px-4 py-2 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] disabled:opacity-50 transition-colors shadow-sm"
+              >
+                <span>
+                  {submittingAction === "draft" ? "Saving..." : "Save as Draft"}
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => handleSaveProject(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
-            >
-              <Check className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              <span>Publish to Profile</span>
-            </button>
+            {(!isEditing || !isCurrentlyPublished) && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => handleSaveProject(true, "publish")}
+                className={
+                  isEditing
+                    ? "inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/25 bg-[#FAF8F3] px-4 py-2 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] disabled:opacity-50 transition-colors shadow-sm"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-50 transition-colors shadow-sm"
+                }
+              >
+                <Check className="h-3.5 w-3.5 text-[#9DB5A5]" />
+                <span>
+                  {submittingAction === "publish"
+                    ? "Uploading & Publishing..."
+                    : "Publish to Profile"}
+                </span>
+              </button>
+            )}
+
+            {isEditing && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => handleSaveProject(isCurrentlyPublished, "save")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-50 transition-colors shadow-sm"
+              >
+                <Check className="h-3.5 w-3.5 text-[#9DB5A5]" />
+                <span>
+                  {submittingAction === "save" ? "Saving Changes..." : "Save Changes"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>
