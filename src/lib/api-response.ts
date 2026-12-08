@@ -85,6 +85,26 @@ export function handleApiError(error: unknown): NextResponse<ApiResponseEnvelope
     );
   }
 
+  const errMsg = error instanceof Error ? error.message : String(error ?? "");
+  const errCode = (error as any)?.code as string | undefined;
+
+  if (
+    errCode === "23P01" ||
+    errMsg.includes("exclusion_violation") ||
+    errMsg.includes("no_overlapping_active_creator_reservations") ||
+    errMsg.includes("overlapping active booking slot reservation")
+  ) {
+    return apiError(
+      "SLOT_CONFLICT",
+      "This time slot overlaps an existing confirmed booking or active negotiation hold.",
+      409
+    );
+  }
+
+  if (errCode === "P2025") {
+    return apiError("NOT_FOUND", "Requested record was not found.", 404);
+  }
+
   // Handle unexpected internal errors without leaking raw storage paths, SQL, or signed URLs
   return apiError("INTERNAL_SERVER_ERROR", "An unexpected internal error occurred", 500);
 }

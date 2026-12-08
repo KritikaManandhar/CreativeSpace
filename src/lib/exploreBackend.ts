@@ -6,6 +6,9 @@ import {
   Visibility,
 } from "@prisma/client";
 import { MOCK_PROFILES } from "@/data/mockProfiles";
+import { storageService } from "@/lib/storage";
+import { consolidateIdeaRoles } from "@/lib/idea-roles";
+import { sanitizeExploreImageUrl } from "@/components/explore/exploreTypes";
 import type {
   ExploreCreatorItem,
   ExploreIdeaItem,
@@ -215,7 +218,7 @@ export async function getExploreInitialData(): Promise<{
 
     // Map DB Ideas to ExploreIdeaItem
     const mappedDbIdeas: ExploreIdeaItem[] = dbIdeas.map((idea) => {
-      const rolesList: ExploreIdeaRoleItem[] = idea.roles.map((r) => ({
+      const rawRolesList = idea.roles.map((r) => ({
         id: r.id,
         title: r.title,
         skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
@@ -227,6 +230,7 @@ export async function getExploreInitialData(): Promise<{
         compensationRateType: r.compensationRateType,
       }));
 
+      const rolesList: ExploreIdeaRoleItem[] = consolidateIdeaRoles(rawRolesList);
       const compSummary = calculateCompensationSummary(rolesList);
       const openRolesCount = rolesList.filter(
         (r) => (r.acceptedCount ?? 0) < r.quantityNeeded
@@ -239,7 +243,7 @@ export async function getExploreInitialData(): Promise<{
         description: idea.description,
         category: idea.category,
         status: idea.status,
-        coverUrl: idea.coverImage,
+        coverUrl: sanitizeExploreImageUrl(idea.coverImage),
         objectives: idea.objectives,
         compensationSummary: compSummary,
         roles: rolesList,
@@ -290,7 +294,7 @@ export async function getExploreInitialData(): Promise<{
     });
 
     // Map DB Projects to ExploreProjectItem
-    const mappedDbProjects: ExploreProjectItem[] = dbProjects.map((p) => {
+    const mappedDbProjects: ExploreProjectItem[] = await Promise.all(dbProjects.map(async (p) => {
       const latestVer = p.versions[0];
       const versionTag = latestVer
         ? `v${latestVer.versionNumber} · ${latestVer.status}`
@@ -299,7 +303,12 @@ export async function getExploreInitialData(): Promise<{
         : p.status;
 
       const firstAsset = p.assets[0];
-      const coverUrl = firstAsset?.thumbnailPath || firstAsset?.fileName || null;
+      let coverUrl = sanitizeExploreImageUrl(firstAsset?.thumbnailPath);
+      if (!coverUrl && firstAsset?.storagePath && firstAsset.mimeType?.startsWith("image/")) {
+        coverUrl = sanitizeExploreImageUrl(
+          await storageService.tryGetSignedDownloadUrl(firstAsset.storagePath, 3600)
+        );
+      }
 
       let creatorDisciplines: string[] = [];
       if (Array.isArray(p.creator.disciplines)) {
@@ -327,7 +336,7 @@ export async function getExploreInitialData(): Promise<{
         },
         createdAt: p.createdAt.toISOString(),
       };
-    });
+    }));
 
     // Map DB Posts to ExplorePostItem
     const mappedDbPosts: ExplorePostItem[] = dbPosts.map((post) => {
@@ -343,7 +352,7 @@ export async function getExploreInitialData(): Promise<{
         title: post.title,
         content: post.description || "",
         discipline: post.category || "Creative Practice",
-        coverUrl: post.media[0]?.thumbnailUrl || post.media[0]?.fileUrl || null,
+        coverUrl: sanitizeExploreImageUrl(post.media[0]?.thumbnailUrl) ?? sanitizeExploreImageUrl(post.media[0]?.fileUrl),
         tags: post.tags.map((t) => t.tag.name),
         likesCount: post._count.likes,
         commentsCount: post._count.comments,

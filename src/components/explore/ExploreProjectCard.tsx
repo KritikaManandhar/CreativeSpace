@@ -6,7 +6,7 @@ import Image from "next/image";
 import { ArrowUpRight, GitBranch, Heart, Sparkles, Layers } from "lucide-react";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
-import type { ExploreProjectItem } from "./exploreTypes";
+import { sanitizeExploreImageUrl, type ExploreProjectItem } from "./exploreTypes";
 
 interface ExploreProjectCardProps {
   project: ExploreProjectItem;
@@ -14,6 +14,8 @@ interface ExploreProjectCardProps {
 
 export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
   const [liked, setLiked] = useState(false);
+  const [imageError, setImageError] = useState(false);
+  const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(project.coverUrl) : null;
   const baseLikes = project.likesCount ?? 0;
   const currentLikes = baseLikes + (liked ? 1 : 0);
 
@@ -28,9 +30,11 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
         className="relative block aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
         aria-label={`View project details for ${project.title}`}
       >
-        {project.coverUrl ? (
+        {safeCoverUrl ? (
           <Image
-            src={project.coverUrl}
+            src={safeCoverUrl}
+            unoptimized={safeCoverUrl.startsWith("data:") || safeCoverUrl.startsWith("/api/")}
+            onError={() => setImageError(true)}
             alt={project.coverAlt || project.title}
             fill
             sizes="(max-width: 640px) 94vw, (max-width: 1024px) 46vw, 32vw"

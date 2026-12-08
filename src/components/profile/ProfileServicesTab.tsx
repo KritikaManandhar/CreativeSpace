@@ -47,19 +47,12 @@ export function ProfileServicesTab({
   ownerDisplayName,
   onSelectService,
 }: ProfileServicesTabProps) {
-  const isOwner = perspective === "owner";
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
 
-  // Strictly exclude unpublished/draft services from Visitor View
+  // Never display unpublished/draft services on Profile page
   const visibleServices = useMemo(() => {
-    return isOwner ? services : services.filter((s) => s.isPublished);
-  }, [services, isOwner]);
-
-  const publishedCount = useMemo(
-    () => services.filter((s) => s.isPublished).length,
-    [services]
-  );
-  const draftCount = services.length - publishedCount;
+    return services.filter((s) => s.isPublished);
+  }, [services]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(visibleServices.map((s) => s.category));
@@ -105,17 +98,7 @@ export function ProfileServicesTab({
           })}
         </div>
 
-        {isOwner && draftCount > 0 && (
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3.5 py-1.5 text-[12px] text-[#5D635F]">
-            <EyeOff className="h-3.5 w-3.5 text-[#203B35]" />
-            <span>
-              <strong className="font-medium text-[#203B35]">{publishedCount}</strong>{" "}
-              published ·{" "}
-              <strong className="font-medium text-[#203B35]">{draftCount}</strong>{" "}
-              unpublished draft (owner view only)
-            </span>
-          </div>
-        )}
+
       </div>
 
       {/* Services Grid */}
@@ -160,15 +143,31 @@ export function ProfileServicesTab({
                   className="relative block aspect-[16/10] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
                   aria-label={`View service details for ${service.title}`}
                 >
-                  <Image
-                    src={service.coverUrl}
-                    alt={service.coverAlt}
-                    fill
-                    sizes="(max-width: 640px) 92vw, (max-width: 1024px) 46vw, 31vw"
-                    className={`object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04] ${
-                      isDraft ? "opacity-80" : ""
-                    }`}
-                  />
+                  {service.coverUrl ? (
+                    <Image
+                      src={service.coverUrl}
+                      alt={service.coverAlt || service.title}
+                      fill
+                      unoptimized={service.coverUrl.startsWith("data:") || service.coverUrl.startsWith("blob:") || service.coverUrl.startsWith("/api/")}
+                      sizes="(max-width: 640px) 92vw, (max-width: 1024px) 46vw, 31vw"
+                      className={`object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04] ${
+                        isDraft ? "opacity-80" : ""
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      className="flex h-full w-full items-end p-3.5"
+                      style={{
+                        background:
+                          "radial-gradient(circle at 80% 22%, rgba(200,189,224,0.34) 0%, transparent 45%), radial-gradient(circle at 18% 80%, rgba(157,181,165,0.34) 0%, transparent 48%), linear-gradient(135deg, #203B35 0%, #2D4A43 60%, #415852 100%)",
+                      }}
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#F6F3EB]/80">
+                        <CelestialSpark className="h-3 w-3 text-[#9DB5A5]" />
+                        <span>{service.category}</span>
+                      </span>
+                    </div>
+                  )}
 
                   {/* Top-left Service Category */}
                   <span className="absolute top-2.5 left-2.5 rounded-full bg-[#F6F3EB]/95 backdrop-blur-sm px-2.5 py-1 text-[10.5px] font-medium text-[#203B35] border border-[#203B35]/10">
@@ -224,7 +223,7 @@ export function ProfileServicesTab({
 
                       <div className="text-right">
                         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5D635F]">
-                          Est. Duration
+                          Est. Scope
                         </p>
                         <p className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-[#203B35]">
                           <Clock className="h-3.5 w-3.5 text-[#9DB5A5]" />

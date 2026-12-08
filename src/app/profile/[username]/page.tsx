@@ -12,12 +12,15 @@ import { hydrateProjectMediaForViewer } from "@/lib/project-backend";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatRelativeDate } from "@/lib/features/assets";
+import { consolidateIdeaRoles } from "@/lib/idea-roles";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
 import {
   filterSocialLinksForViewer,
   getConnectionPairKey,
 } from "@/lib/social-privacy";
 import { deriveInitials, resolveMockProfile } from "@/data/mockProfiles";
+import { serializeService } from "@/lib/booking-backend";
+import { mapApiServiceToProfileService } from "@/lib/dashboard-mappers";
 import {
   ProfilePageClient,
   type InitialCreatorPortfolioData,
@@ -188,7 +191,7 @@ async function loadPublicProfilePortfolio(
           .map((d) => d.trim())
       : [];
 
-    const [foundProjects, foundPosts, collaborationsCount, foundIdeas] = await Promise.all([
+    const [foundProjects, foundPosts, collaborationsCount, foundIdeas, foundServices] = await Promise.all([
       prisma.project.findMany({
         where: {
           creatorId: user.id,
@@ -364,6 +367,13 @@ async function loadPublicProfilePortfolio(
           },
         },
         orderBy: { createdAt: "desc" },
+      }),
+      prisma.creatorService.findMany({
+        where: {
+          creatorId: user.id,
+          isActive: true,
+        },
+        orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
       }),
     ]);
 
@@ -548,7 +558,7 @@ async function loadPublicProfilePortfolio(
         roleParticipantsMap.set(p.roleId, list);
       }
 
-      const rolesList = idea.roles.map((r) => {
+      const rawRolesList = idea.roles.map((r) => {
         const assigned = roleParticipantsMap.get(r.id) || [];
         const acceptedCount = assigned.length;
         const isFilled = acceptedCount >= r.quantityNeeded;
@@ -570,6 +580,7 @@ async function loadPublicProfilePortfolio(
         };
       });
 
+      const rolesList = consolidateIdeaRoles(rawRolesList);
       const payingRoles = rolesList.filter(
         (r) => r.compensationType === "Fixed" && r.compensationAmount && r.compensationAmount > 0
       );
@@ -665,6 +676,7 @@ async function loadPublicProfilePortfolio(
         },
         isFollowing,
         projects: mappedProjects,
+        services: foundServices.map((svc) => mapApiServiceToProfileService(serializeService(svc))),
         posts: mappedPosts,
         ideas: mappedIdeas,
         viewerId: viewer?.id || null,

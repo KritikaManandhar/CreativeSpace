@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
@@ -32,47 +33,22 @@ import {
   isSlotHeldInNegotiation,
   type UnifiedBookingItem,
 } from "@/lib/bookingStore";
+import {
+  PRESET_BOOKING_TIME_SLOTS,
+  buildBookingTimeSlotLabel,
+  computeUtcSlotInterval,
+  getDateConfirmedAvailability,
+  resolveSlotStartMinutes,
+  resolveVisibleBookingTimeSlots,
+  type BookingTimeSlotOption,
+  type ConfirmedSlotWindow,
+} from "@/lib/service-slots";
+import { BookingAvailabilityCalendar } from "@/components/bookings/BookingAvailabilityCalendar";
 
 export type BookingSubStep = "schedule" | "requirements" | "review" | "confirmed";
 
-export interface BookingTimeSlotOption {
-  id: string;
-  title: string;
-  timeRange: string;
-  description: string;
-  formatTag: string;
-}
-
-export const BOOKING_TIME_SLOTS: BookingTimeSlotOption[] = [
-  {
-    id: "slot-morning",
-    title: "Morning Studio Kickoff",
-    timeRange: "10:00 AM – 11:30 AM",
-    description: "Initial vision alignment, creative direction review, and reference material walkthrough.",
-    formatTag: "Live Studio Call",
-  },
-  {
-    id: "slot-afternoon",
-    title: "Mid-Day Creative Sprint",
-    timeRange: "2:00 PM – 3:30 PM",
-    description: "Interactive composition review, aesthetic benchmarks, and technical scope exploration.",
-    formatTag: "Live Workshop",
-  },
-  {
-    id: "slot-evening",
-    title: "Late Afternoon Review",
-    timeRange: "4:30 PM – 6:00 PM",
-    description: "End-of-day checkpoint to establish milestone checkpoints and feedback timelines.",
-    formatTag: "Milestone Alignment",
-  },
-  {
-    id: "slot-async",
-    title: "Flexible Async Kickoff",
-    timeRange: "Milestone Day · Asynchronous",
-    description: "No live call required. Creator begins kickoff review asynchronously on the selected date.",
-    formatTag: "Async Studio",
-  },
-];
+export type { BookingTimeSlotOption };
+export const BOOKING_TIME_SLOTS: BookingTimeSlotOption[] = PRESET_BOOKING_TIME_SLOTS;
 
 export interface BookingFormData {
   preferredDate: string;
@@ -101,35 +77,74 @@ export interface ClientBookingRequestFlowProps {
   onViewServiceDetails: () => void;
 }
 
+/** Parse notice hours from numeric service metadata or human label */
+export function resolveMinNoticeHours(
+  minNoticeText: string,
+  minNoticeHours?: number
+): number {
+  if (typeof minNoticeHours === "number" && Number.isFinite(minNoticeHours) && minNoticeHours >= 0) {
+    return minNoticeHours;
+  }
+  const lower = (minNoticeText || "").toLowerCase();
+  if (lower.includes("same day")) return 0;
+  const hourMatch = lower.match(/(\d+)\s*(?:hours?|hrs?)/);
+  if (hourMatch) return Number(hourMatch[1]);
+  const dayMatch = lower.match(/(\d+)\s*days?/);
+  if (dayMatch) return Number(dayMatch[1]) * 24;
+  const weekMatch = lower.match(/(\d+)\s*weeks?/);
+  if (weekMatch) return Number(weekMatch[1]) * 7 * 24;
+  return 24;
+}
+
+/** Match backend resolveSlotWindow start time in UTC ms for a YYYY-MM-DD date + slot */
+function computeUtcSlotStartMs(
+  dateStr: string,
+  slot: Pick<BookingTimeSlotOption, "id" | "timeRange" | "title">
+): number | null {
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10) - 1;
+  const day = parseInt(match[3], 10);
+  const startMin = resolveSlotStartMinutes(slot);
+  return Date.UTC(year, month, day, 0, startMin, 0, 0);
+}
+
+/** Normalize optional URL so links without protocol prepend https:// cleanly */
+function normalizeOptionalHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname.includes(".") && parsed.hostname !== "localhost") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 /** Helper to parse creator min notice and compute earliest selectable date */
-export function calculateMinBookingDate(minNoticeText: string): {
+export function calculateMinBookingDate(
+  minNoticeText: string,
+  minNoticeHours?: number
+): {
   minDateString: string;
   minNoticeDays: number;
+  minNoticeHours: number;
 } {
-  const now = new Date();
-  let daysToAdd = 3;
-
-  const lower = (minNoticeText || "").toLowerCase();
-  if (lower.includes("14 days") || lower.includes("2 weeks")) {
-    daysToAdd = 14;
-  } else if (lower.includes("7 days") || lower.includes("1 week")) {
-    daysToAdd = 7;
-  } else if (lower.includes("72 hours") || lower.includes("3 days")) {
-    daysToAdd = 3;
-  } else if (lower.includes("48 hours") || lower.includes("2 days")) {
-    daysToAdd = 2;
-  } else if (lower.includes("24 hours") || lower.includes("1 day")) {
-    daysToAdd = 1;
-  }
-
-  const target = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
-  const year = target.getFullYear();
-  const month = String(target.getMonth() + 1).padStart(2, "0");
-  const day = String(target.getDate()).padStart(2, "0");
+  const hours = resolveMinNoticeHours(minNoticeText, minNoticeHours);
+  const daysToAdd = hours <= 0 ? 0 : Math.ceil(hours / 24);
+  const earliestInstant = new Date(Date.now() + hours * 3600 * 1000);
+  const year = earliestInstant.getUTCFullYear();
+  const month = String(earliestInstant.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(earliestInstant.getUTCDate()).padStart(2, "0");
 
   return {
     minDateString: `${year}-${month}-${day}`,
     minNoticeDays: daysToAdd,
+    minNoticeHours: hours,
   };
 }
 
@@ -167,28 +182,171 @@ export function ClientBookingRequestFlow({
   onComplete,
   onViewServiceDetails,
 }: ClientBookingRequestFlowProps) {
-  const { minDateString, minNoticeDays } = useMemo(
-    () => calculateMinBookingDate(service.minNotice),
-    [service.minNotice]
+  const scheduleFormId = useId();
+  const requirementsFormId = useId();
+  const reviewFormId = useId();
+
+  const {
+    minDateString,
+    minNoticeDays,
+    minNoticeHours,
+  } = useMemo(
+    () => calculateMinBookingDate(service.minNotice, service.minNoticeHours),
+    [service.minNotice, service.minNoticeHours]
   );
+
+  const maxAdvanceDays = useMemo(() => {
+    return typeof service.maxAdvanceDays === "number" && service.maxAdvanceDays > 0
+      ? service.maxAdvanceDays
+      : 60;
+  }, [service.maxAdvanceDays]);
+
+  const maxDateString = useMemo(() => {
+    const limit = new Date(Date.now() + maxAdvanceDays * 24 * 60 * 60 * 1000);
+    const y = limit.getUTCFullYear();
+    const m = String(limit.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(limit.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }, [maxAdvanceDays]);
+
+  const visibleTimeSlots = useMemo(
+    () => resolveVisibleBookingTimeSlots(service.availabilitySlots),
+    [service.availabilitySlots]
+  );
+
+  const initialSafeDate = useMemo(() => {
+    const defaultSlot = visibleTimeSlots[0] || BOOKING_TIME_SLOTS[0];
+    const minNeededMs = Date.now() + minNoticeHours * 3600 * 1000 + 60_000;
+    const startMs = computeUtcSlotStartMs(minDateString, defaultSlot);
+    if (startMs !== null && startMs < minNeededMs) {
+      return addDaysToDateString(minDateString, 1);
+    }
+    return minDateString;
+  }, [minDateString, minNoticeHours, visibleTimeSlots]);
 
   const [step, setStep] = useState<BookingSubStep>("schedule");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
   const [confirmationRef, setConfirmationRef] = useState<string>("");
+  const [submitError, setSubmitError] = useState<{ message: string; isAuth?: boolean } | null>(null);
+  const [confirmedSlots, setConfirmedSlots] = useState<ConfirmedSlotWindow[]>([]);
+  const [isLoadingAvailability, setIsLoadingAvailability] = useState<boolean>(false);
+  const [serviceTiming, setServiceTiming] = useState<{
+    durationMinutes: number;
+    bufferMinutes: number;
+  }>({
+    durationMinutes:
+      typeof service.durationMinutes === "number" && service.durationMinutes > 0
+        ? service.durationMinutes
+        : 60,
+    bufferMinutes:
+      typeof service.bufferMinutes === "number" && service.bufferMinutes >= 0
+        ? service.bufferMinutes
+        : 0,
+  });
+
+  useEffect(() => {
+    const fallbackDuration =
+      typeof service.durationMinutes === "number" && service.durationMinutes > 0
+        ? service.durationMinutes
+        : 60;
+    const fallbackBuffer =
+      typeof service.bufferMinutes === "number" && service.bufferMinutes >= 0
+        ? service.bufferMinutes
+        : 0;
+    setServiceTiming({
+      durationMinutes: fallbackDuration,
+      bufferMinutes: fallbackBuffer,
+    });
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        service.id
+      );
+
+    if (!isUuid) {
+      const localConfirmed: ConfirmedSlotWindow[] = [];
+      for (const item of getStoredBookings()) {
+        if (item.status !== "Confirmed") continue;
+        if (
+          item.creatorHandle &&
+          providerUsername &&
+          item.creatorHandle.toLowerCase() !== providerUsername.toLowerCase()
+        ) {
+          continue;
+        }
+        const dateCandidate = (item.scheduledDate || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateCandidate)) continue;
+        const interval = computeUtcSlotInterval(
+          dateCandidate,
+          { id: item.serviceId, title: item.timeSlot, timeRange: item.timeSlot },
+          fallbackDuration
+        );
+        if (interval) {
+          localConfirmed.push({
+            startsAt: new Date(interval.startsAtMs).toISOString(),
+            endsAt: new Date(interval.endsAtMs).toISOString(),
+            bufferMinutes: fallbackBuffer,
+          });
+        }
+      }
+      setConfirmedSlots(localConfirmed);
+      setIsLoadingAvailability(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingAvailability(true);
+    fetch(`/api/bookings/availability?serviceId=${encodeURIComponent(service.id)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.data) return;
+        const slots = Array.isArray(json.data.confirmedSlots)
+          ? (json.data.confirmedSlots as ConfirmedSlotWindow[])
+          : [];
+        setConfirmedSlots(slots);
+        if (
+          typeof json.data.durationMinutes === "number" ||
+          typeof json.data.bufferMinutes === "number"
+        ) {
+          setServiceTiming({
+            durationMinutes:
+              typeof json.data.durationMinutes === "number" && json.data.durationMinutes > 0
+                ? json.data.durationMinutes
+                : fallbackDuration,
+            bufferMinutes:
+              typeof json.data.bufferMinutes === "number" && json.data.bufferMinutes >= 0
+                ? json.data.bufferMinutes
+                : fallbackBuffer,
+          });
+        }
+      })
+      .catch(() => {
+        // Backend validation still guards against confirmed conflicts on submit
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAvailability(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [service.id, service.durationMinutes, service.bufferMinutes, providerUsername]);
 
   // Form State
   const [formData, setFormData] = useState<BookingFormData>(() => ({
-    preferredDate: minDateString,
-    timeSlotId: BOOKING_TIME_SLOTS[0].id,
-    timezone: "Creator Studio Time (UTC+9)",
+    preferredDate: initialSafeDate,
+    timeSlotId: (visibleTimeSlots[0] || BOOKING_TIME_SLOTS[0]).id,
+    timezone: "UTC",
     clientName: "",
     clientEmail: "",
     clientOrganization: "",
     clientHandle: "",
     projectTitle: "",
     projectBrief: "",
-    selectedDeliverables: [...service.deliverables],
+    selectedDeliverables: Array.isArray(service.deliverables) ? [...service.deliverables] : [],
     customDeliverableNotes: "",
     referenceUrl: "",
     targetDeadline: "",
@@ -196,27 +354,79 @@ export function ClientBookingRequestFlow({
     acceptedTerms: false,
   }));
 
+  useEffect(() => {
+    try {
+      const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (detectedTz && detectedTz.length <= 80) {
+        setFormData((prev) =>
+          prev.timezone === "UTC" ? { ...prev, timezone: detectedTz } : prev
+        );
+      }
+    } catch {
+      // keep UTC fallback
+    }
+  }, []);
+
   // Validation errors
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
+  const dateAvailability = useMemo(
+    () =>
+      getDateConfirmedAvailability({
+        dateStr: formData.preferredDate,
+        slots: visibleTimeSlots,
+        durationMinutes: serviceTiming.durationMinutes,
+        bufferMinutes: serviceTiming.bufferMinutes,
+        confirmedSlots,
+      }),
+    [
+      formData.preferredDate,
+      visibleTimeSlots,
+      serviceTiming.durationMinutes,
+      serviceTiming.bufferMinutes,
+      confirmedSlots,
+    ]
+  );
+
+  useEffect(() => {
+    if (dateAvailability.isFullyBooked) {
+      if (formData.timeSlotId !== "") {
+        setFormData((prev) => ({ ...prev, timeSlotId: "" }));
+      }
+      return;
+    }
+
+    const currentValid =
+      Boolean(formData.timeSlotId) &&
+      visibleTimeSlots.some((s) => s.id === formData.timeSlotId) &&
+      !dateAvailability.unavailableSlotIds.has(formData.timeSlotId);
+
+    if (!currentValid) {
+      const firstOpen = visibleTimeSlots.find(
+        (s) => !dateAvailability.unavailableSlotIds.has(s.id)
+      );
+      if (firstOpen && formData.timeSlotId !== firstOpen.id) {
+        setFormData((prev) => ({ ...prev, timeSlotId: firstOpen.id }));
+      }
+    }
+  }, [dateAvailability, visibleTimeSlots, formData.timeSlotId]);
+
   const selectedSlot = useMemo(() => {
-    return (
-      BOOKING_TIME_SLOTS.find((s) => s.id === formData.timeSlotId) ||
-      BOOKING_TIME_SLOTS[0]
-    );
-  }, [formData.timeSlotId]);
+    return visibleTimeSlots.find((s) => s.id === formData.timeSlotId) || null;
+  }, [formData.timeSlotId, visibleTimeSlots]);
 
   const priceDisplay = formatServicePrice(service);
 
   // Check if selected slot on the preferred date is currently held in an active negotiation
   const isHeldInNegotiation = useMemo(() => {
+    if (!selectedSlot) return false;
     return isSlotHeldInNegotiation(
       getStoredBookings(),
       formatDisplayDate(formData.preferredDate),
       selectedSlot.title
     );
-  }, [formData.preferredDate, selectedSlot.title]);
+  }, [formData.preferredDate, selectedSlot]);
 
   // Field change handler
   const updateField = <K extends keyof BookingFormData>(
@@ -224,6 +434,7 @@ export function ClientBookingRequestFlow({
     value: BookingFormData[K]
   ) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (submitError) setSubmitError(null);
     if (errors[field]) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -273,9 +484,33 @@ export function ClientBookingRequestFlow({
       newErrors.preferredDate = `Please choose a date on or after ${formatDisplayDate(
         minDateString
       )} (${service.minNotice}).`;
+    } else if (dateAvailability.isFullyBooked) {
+      newErrors.preferredDate =
+        "All time slots on this date already have confirmed bookings. Please choose another date.";
+    } else if (selectedSlot) {
+      const slotStartMs = computeUtcSlotStartMs(
+        formData.preferredDate,
+        selectedSlot
+      );
+      const nowMs = Date.now();
+      if (slotStartMs !== null) {
+        if (slotStartMs <= nowMs) {
+          newErrors.preferredDate =
+            "Requested booking slot must be in the future. Please choose a later time slot or date.";
+        } else if (slotStartMs < nowMs + minNoticeHours * 3600 * 1000) {
+          newErrors.preferredDate = `This service requires at least ${minNoticeHours} hours advance notice. Choose a later time slot or the next day.`;
+        } else if (slotStartMs > nowMs + maxAdvanceDays * 24 * 3600 * 1000) {
+          newErrors.preferredDate = `Bookings can be requested up to ${maxAdvanceDays} days in advance.`;
+        }
+      }
     }
-    if (!formData.timeSlotId) {
-      newErrors.timeSlotId = "Please choose a preferred time slot.";
+    if (!selectedSlot) {
+      newErrors.timeSlotId = dateAvailability.isFullyBooked
+        ? "No time slots remain available on this date."
+        : "Please choose an available time slot.";
+    } else if (dateAvailability.unavailableSlotIds.has(selectedSlot.id)) {
+      newErrors.timeSlotId =
+        "This time slot is already confirmed and unavailable. Please select another slot or date.";
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -295,13 +530,18 @@ export function ClientBookingRequestFlow({
 
     if (!formData.projectTitle.trim() || formData.projectTitle.trim().length < 3) {
       newErrors.projectTitle = "Please provide a project title or subject.";
+    } else if (formData.projectTitle.trim().length > 160) {
+      newErrors.projectTitle = "Project title cannot exceed 160 characters.";
     }
 
     if (!formData.projectBrief.trim() || formData.projectBrief.trim().length < 20) {
       newErrors.projectBrief = `Please share a creative brief with at least 20 characters (${formData.projectBrief.trim().length}/20).`;
+    } else if (formData.projectBrief.trim().length > 5000) {
+      newErrors.projectBrief = "Project brief cannot exceed 5000 characters.";
     }
 
     if (
+      service.deliverables.length > 0 &&
       formData.selectedDeliverables.length === 0 &&
       !formData.customDeliverableNotes.trim()
     ) {
@@ -310,8 +550,7 @@ export function ClientBookingRequestFlow({
     }
 
     if (formData.referenceUrl.trim()) {
-      const urlPattern = /^(https?:\/\/)?([\w.-]+)\.([a-z]{2,})(\/.*)?$/i;
-      if (!urlPattern.test(formData.referenceUrl.trim())) {
+      if (normalizeOptionalHttpUrl(formData.referenceUrl) === null) {
         newErrors.referenceUrl = "Please provide a valid URL (e.g. https://...).";
       }
     }
@@ -353,16 +592,29 @@ export function ClientBookingRequestFlow({
     }
   };
 
-  const handleSubmitBooking = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmitBooking = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setSubmitError(null);
     if (!validateReviewStep()) return;
+    if (!selectedSlot || dateAvailability.unavailableSlotIds.has(selectedSlot.id)) {
+      setStep("schedule");
+      validateScheduleStep();
+      return;
+    }
 
     setIsSubmitting(true);
-    // Simulate brief high-fidelity submission state
     const isDbService =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         service.id
       );
+
+    const normalizedReferenceUrl =
+      normalizeOptionalHttpUrl(formData.referenceUrl) || undefined;
+    const sanitizedDeliverables = formData.selectedDeliverables
+      .map((item) => item.trim().slice(0, 200))
+      .filter(Boolean)
+      .slice(0, 25);
+    const trimmedAdditionalNotes = formData.additionalNotes.trim().slice(0, 2000);
 
     let persistedFromServer: UnifiedBookingItem | null = null;
     if (isDbService) {
@@ -373,28 +625,30 @@ export function ClientBookingRequestFlow({
           body: JSON.stringify({
             serviceId: service.id,
             preferredDate: formData.preferredDate,
-            timeSlotLabel: `${selectedSlot.title}: ${selectedSlot.timeRange}`,
-            clientTimezone: formData.timezone || "UTC",
-            clientName: formData.clientName.trim() || "Client",
-            clientEmail: formData.clientEmail.trim(),
-            clientOrganization: formData.clientOrganization.trim() || undefined,
-            projectTitle: formData.projectTitle.trim(),
-            projectBrief: formData.projectBrief.trim(),
-            clientNotes: formData.additionalNotes.trim() || formData.projectBrief.trim(),
-            requestedDeliverables: formData.selectedDeliverables,
+            timeSlot: buildBookingTimeSlotLabel(selectedSlot),
+            clientTimezone: (formData.timezone || "UTC").slice(0, 80),
+            clientName: formData.clientName.trim().slice(0, 120) || "Client",
+            clientEmail: formData.clientEmail.trim() || undefined,
+            clientOrganization:
+              formData.clientOrganization.trim().slice(0, 160) || undefined,
+            projectTitle: formData.projectTitle.trim().slice(0, 160),
+            projectBrief: formData.projectBrief.trim().slice(0, 5000),
+            additionalNotes: trimmedAdditionalNotes || undefined,
+            requestedDeliverables: sanitizedDeliverables,
             customDeliverableNotes:
-              formData.customDeliverableNotes.trim() || undefined,
-            referenceUrl: formData.referenceUrl.trim() || undefined,
+              formData.customDeliverableNotes.trim().slice(0, 2000) || undefined,
+            referenceUrl: normalizedReferenceUrl,
             targetDeadline: formData.targetDeadline || undefined,
           }),
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => null);
         if (!res.ok) {
-          setErrors({
-            acceptedTerms:
-              json?.error?.message ||
-              "Could not submit booking request. Please verify your login and slot.",
-          });
+          const message =
+            res.status === 401
+              ? "Please sign in to submit a booking request."
+              : json?.error?.message ||
+                "Could not submit booking request. Please verify your details and time slot.";
+          setSubmitError({ message, isAuth: res.status === 401 });
           setIsSubmitting(false);
           return;
         }
@@ -405,8 +659,8 @@ export function ClientBookingRequestFlow({
           } as UnifiedBookingItem;
         }
       } catch {
-        setErrors({
-          acceptedTerms: "Network error submitting booking request.",
+        setSubmitError({
+          message: "Network error submitting booking request. Please try again.",
         });
         setIsSubmitting(false);
         return;
@@ -447,9 +701,9 @@ export function ClientBookingRequestFlow({
         status: "Pending",
         dateRequested: "Just now",
         scheduledDate: formatDisplayDate(formData.preferredDate),
-        timeSlot: `${selectedSlot.title}: ${selectedSlot.timeRange}`,
+        timeSlot: buildBookingTimeSlotLabel(selectedSlot),
         originalDate: formatDisplayDate(formData.preferredDate),
-        originalSlot: `${selectedSlot.title}: ${selectedSlot.timeRange}`,
+        originalSlot: buildBookingTimeSlotLabel(selectedSlot),
         clientNote: formData.projectBrief.trim(),
         referenceUrl: formData.referenceUrl.trim() || undefined,
         targetDeadline: formData.targetDeadline
@@ -485,17 +739,24 @@ export function ClientBookingRequestFlow({
   };
 
   const handleResetForNewBooking = () => {
+    let detectedTz = "UTC";
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz && tz.length <= 80) detectedTz = tz;
+    } catch {
+      // keep UTC
+    }
     setFormData({
-      preferredDate: minDateString,
-      timeSlotId: BOOKING_TIME_SLOTS[0].id,
-      timezone: "Creator Studio Time (UTC+9)",
+      preferredDate: initialSafeDate,
+      timeSlotId: (visibleTimeSlots[0] || BOOKING_TIME_SLOTS[0]).id,
+      timezone: detectedTz,
       clientName: "",
       clientEmail: "",
       clientOrganization: "",
       clientHandle: "",
       projectTitle: "",
       projectBrief: "",
-      selectedDeliverables: [...service.deliverables],
+      selectedDeliverables: Array.isArray(service.deliverables) ? [...service.deliverables] : [],
       customDeliverableNotes: "",
       referenceUrl: "",
       targetDeadline: "",
@@ -503,6 +764,7 @@ export function ClientBookingRequestFlow({
       acceptedTerms: false,
     });
     setErrors({});
+    setSubmitError(null);
     setStep("schedule");
   };
 
@@ -606,7 +868,7 @@ export function ClientBookingRequestFlow({
          * ================================================================== */}
         {step === "schedule" && (
           <form
-            id="booking-schedule-form"
+            id={scheduleFormId}
             onSubmit={handleProceedFromSchedule}
             noValidate
             className="space-y-6 max-w-2xl mx-auto"
@@ -652,18 +914,19 @@ export function ClientBookingRequestFlow({
                 </span>
               </div>
 
-              <input
+              <BookingAvailabilityCalendar
                 id="booking-date"
-                type="date"
-                min={minDateString}
                 value={formData.preferredDate}
-                onChange={(e) => updateField("preferredDate", e.target.value)}
+                onChange={(nextDate) => updateField("preferredDate", nextDate)}
+                minDate={minDateString}
+                maxDate={maxDateString}
+                slots={visibleTimeSlots}
+                durationMinutes={serviceTiming.durationMinutes}
+                bufferMinutes={serviceTiming.bufferMinutes}
+                confirmedSlots={confirmedSlots}
+                isLoading={isLoadingAvailability}
+                hasError={Boolean(errors.preferredDate)}
                 onBlur={() => markTouched("preferredDate")}
-                className={`w-full h-12 rounded-xl border bg-[#F6F3EB]/90 px-4 text-[14.5px] text-[#282B2A] transition-all focus:bg-[#FAF8F3] focus:outline-none focus:ring-2 ${
-                  errors.preferredDate
-                    ? "border-[#ae361c] focus:ring-[#ae361c]/30"
-                    : "border-[#203B35]/20 focus:border-[#203B35] focus:ring-[#9DB5A5]/40"
-                }`}
               />
 
               {/* Quick Date Presets */}
@@ -671,53 +934,42 @@ export function ClientBookingRequestFlow({
                 <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#5D635F]">
                   Quick Pick:
                 </span>
-                <button
-                  type="button"
-                  onClick={() => updateField("preferredDate", minDateString)}
-                  className={`rounded-full px-3 py-1 text-[11.5px] border transition-colors ${
-                    formData.preferredDate === minDateString
-                      ? "bg-[#203B35] text-[#F6F3EB] border-[#203B35] font-medium"
-                      : "border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A] hover:bg-[#EFECE2]"
-                  }`}
-                >
-                  Earliest Available ({minNoticeDays}d)
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateField(
-                      "preferredDate",
-                      addDaysToDateString(minDateString, 7)
-                    )
-                  }
-                  className="rounded-full px-3 py-1 text-[11.5px] border border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A] hover:bg-[#EFECE2] transition-colors"
-                >
-                  +1 Week
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateField(
-                      "preferredDate",
-                      addDaysToDateString(minDateString, 14)
-                    )
-                  }
-                  className="rounded-full px-3 py-1 text-[11.5px] border border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A] hover:bg-[#EFECE2] transition-colors"
-                >
-                  +2 Weeks
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateField(
-                      "preferredDate",
-                      addDaysToDateString(minDateString, 30)
-                    )
-                  }
-                  className="rounded-full px-3 py-1 text-[11.5px] border border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A] hover:bg-[#EFECE2] transition-colors"
-                >
-                  +1 Month
-                </button>
+                {[
+                  { label: `Earliest Available (${minNoticeDays}d)`, dateValue: initialSafeDate },
+                  { label: "+1 Week", dateValue: addDaysToDateString(minDateString, 7) },
+                  { label: "+2 Weeks", dateValue: addDaysToDateString(minDateString, 14) },
+                  { label: "+1 Month", dateValue: addDaysToDateString(minDateString, 30) },
+                ]
+                  .filter((preset) => preset.dateValue <= maxDateString)
+                  .map((preset) => {
+                    const presetFull = getDateConfirmedAvailability({
+                      dateStr: preset.dateValue,
+                      slots: visibleTimeSlots,
+                      durationMinutes: serviceTiming.durationMinutes,
+                      bufferMinutes: serviceTiming.bufferMinutes,
+                      confirmedSlots,
+                    }).isFullyBooked;
+                    const isActive = formData.preferredDate === preset.dateValue;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => updateField("preferredDate", preset.dateValue)}
+                        className={`rounded-full px-3 py-1 text-[11.5px] border transition-colors ${
+                          presetFull
+                            ? isActive
+                              ? "bg-[#ae361c] text-[#FAF8F3] border-[#ae361c] font-medium"
+                              : "border-[#ae361c]/45 bg-[#ae361c]/10 text-[#ae361c] hover:bg-[#ae361c]/20"
+                            : isActive
+                            ? "bg-[#203B35] text-[#F6F3EB] border-[#203B35] font-medium"
+                            : "border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A] hover:bg-[#EFECE2]"
+                        }`}
+                      >
+                        {preset.label}
+                        {presetFull ? " · Booked" : ""}
+                      </button>
+                    );
+                  })}
               </div>
 
               {errors.preferredDate && (
@@ -739,49 +991,95 @@ export function ClientBookingRequestFlow({
                 </span>
               </div>
 
+              {dateAvailability.isFullyBooked && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#ae361c]/35 bg-[#ae361c]/10 p-3 text-xs text-[#ae361c]"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    All time slots on this date already have confirmed bookings. Please choose another date in the calendar above.
+                  </span>
+                </div>
+              )}
+
               <div
                 role="radiogroup"
                 aria-label="Available time slots"
                 className="grid grid-cols-1 sm:grid-cols-2 gap-3"
               >
-                {BOOKING_TIME_SLOTS.map((slot) => {
-                  const isSelected = formData.timeSlotId === slot.id;
+                {visibleTimeSlots.map((slot) => {
+                  const isUnavailable = dateAvailability.unavailableSlotIds.has(slot.id);
+                  const isSelected = !isUnavailable && selectedSlot?.id === slot.id;
                   return (
-                    <div
+                    <button
                       key={slot.id}
-                      onClick={() => updateField("timeSlotId", slot.id)}
-                      className={`cursor-pointer rounded-2xl border p-4 transition-all duration-200 select-none ${
-                        isSelected
-                          ? "border-[#203B35] bg-[#9DB5A5]/15 shadow-sm ring-1 ring-[#203B35]"
-                          : "border-[#203B35]/15 bg-[#F6F3EB]/70 hover:border-[#203B35]/35 hover:bg-[#F6F3EB]"
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-disabled={isUnavailable}
+                      disabled={isUnavailable}
+                      onClick={() => {
+                        if (isUnavailable) return;
+                        updateField("timeSlotId", slot.id);
+                      }}
+                      className={`w-full text-left rounded-2xl border p-4 transition-all duration-200 select-none ${
+                        isUnavailable
+                          ? "cursor-not-allowed border-[#ae361c]/25 bg-[#ae361c]/[0.05] opacity-75"
+                          : isSelected
+                          ? "cursor-pointer border-[#203B35] bg-[#9DB5A5]/15 shadow-sm ring-1 ring-[#203B35]"
+                          : "cursor-pointer border-[#203B35]/15 bg-[#F6F3EB]/70 hover:border-[#203B35]/35 hover:bg-[#F6F3EB]"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <span className="inline-flex rounded-full bg-[#FAF8F3] border border-[#203B35]/10 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-[#203B35] mb-1.5">
-                            {slot.formatTag}
-                          </span>
-                          <h4 className="font-serif text-[1.1rem] leading-tight text-[#203B35]">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                            <span className="inline-flex rounded-full bg-[#FAF8F3] border border-[#203B35]/10 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-[#203B35]">
+                              {slot.formatTag}
+                            </span>
+                            {isUnavailable && (
+                              <span className="inline-flex items-center rounded-full bg-[#ae361c]/15 border border-[#ae361c]/35 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-[#ae361c] font-semibold">
+                                Unavailable · Booked
+                              </span>
+                            )}
+                          </div>
+                          <h4
+                            className={`font-serif text-[1.1rem] leading-tight ${
+                              isUnavailable ? "text-[#5D635F] line-through" : "text-[#203B35]"
+                            }`}
+                          >
                             {slot.title}
                           </h4>
-                          <p className="mt-1 text-[13px] font-medium text-[#203B35] tabular-nums">
+                          <p
+                            className={`mt-1 text-[13px] font-medium tabular-nums ${
+                              isUnavailable ? "text-[#5D635F]" : "text-[#203B35]"
+                            }`}
+                          >
                             {slot.timeRange}
                           </p>
                         </div>
                         <div
                           className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                            isSelected
+                            isUnavailable
+                              ? "border-[#ae361c]/40 bg-[#ae361c]/10 text-[#ae361c]"
+                              : isSelected
                               ? "border-[#203B35] bg-[#203B35] text-[#F6F3EB]"
                               : "border-[#203B35]/30 bg-[#FAF8F3]"
                           }`}
                         >
-                          {isSelected && <Check className="h-3 w-3" />}
+                          {isUnavailable ? (
+                            <X className="h-3 w-3" />
+                          ) : (
+                            isSelected && <Check className="h-3 w-3" />
+                          )}
                         </div>
                       </div>
                       <p className="mt-2 text-[12px] leading-relaxed text-[#5D635F]">
-                        {slot.description}
+                        {isUnavailable
+                          ? "This slot is unavailable because a booking for this time is already confirmed."
+                          : slot.description}
                       </p>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -840,7 +1138,7 @@ export function ClientBookingRequestFlow({
          * ================================================================== */}
         {step === "requirements" && (
           <form
-            id="booking-requirements-form"
+            id={requirementsFormId}
             onSubmit={handleProceedFromRequirements}
             noValidate
             className="space-y-6 max-w-2xl mx-auto"
@@ -1046,25 +1344,31 @@ export function ClientBookingRequestFlow({
                 </div>
 
                 <div className="space-y-2 rounded-xl border border-[#203B35]/15 bg-[#F6F3EB] p-3.5">
-                  {service.deliverables.map((item) => {
-                    const checked = formData.selectedDeliverables.includes(item);
-                    return (
-                      <label
-                        key={item}
-                        className="flex items-start gap-2.5 cursor-pointer text-[13px] text-[#282B2A] select-none hover:text-[#203B35]"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleDeliverable(item)}
-                          className="mt-0.5 h-4 w-4 rounded border-[#203B35]/30 text-[#203B35] focus:ring-[#203B35]"
-                        />
-                        <span className={checked ? "font-medium" : "text-[#5D635F]"}>
-                          {item}
-                        </span>
-                      </label>
-                    );
-                  })}
+                  {service.deliverables.length === 0 ? (
+                    <p className="text-[12.5px] text-[#5D635F]">
+                      No preset deliverables listed for this service. Specify any file or scope requirements below if needed.
+                    </p>
+                  ) : (
+                    service.deliverables.map((item) => {
+                      const checked = formData.selectedDeliverables.includes(item);
+                      return (
+                        <label
+                          key={item}
+                          className="flex items-start gap-2.5 cursor-pointer text-[13px] text-[#282B2A] select-none hover:text-[#203B35]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleDeliverable(item)}
+                            className="mt-0.5 h-4 w-4 rounded border-[#203B35]/30 text-[#203B35] focus:ring-[#203B35]"
+                          />
+                          <span className={checked ? "font-medium" : "text-[#5D635F]"}>
+                            {item}
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
                 </div>
                 {errors.selectedDeliverables && (
                   <p className="text-[11.5px] text-[#ae361c]">
@@ -1170,7 +1474,7 @@ export function ClientBookingRequestFlow({
          * ================================================================== */}
         {step === "review" && (
           <form
-            id="booking-review-form"
+            id={reviewFormId}
             onSubmit={handleSubmitBooking}
             noValidate
             className="space-y-6 max-w-2xl mx-auto"
@@ -1261,7 +1565,7 @@ export function ClientBookingRequestFlow({
                     {formatDisplayDate(formData.preferredDate)}
                   </p>
                   <p className="text-[13.5px] font-medium text-[#203B35]">
-                    {selectedSlot.title} · {selectedSlot.timeRange}
+                    {selectedSlot?.title ?? "Studio Session"}{selectedSlot?.timeRange ? ` · ${selectedSlot.timeRange}` : ""}
                   </p>
                 </div>
                 <div className="text-left sm:text-right">
@@ -1381,7 +1685,7 @@ export function ClientBookingRequestFlow({
                         Reference URL
                       </span>
                       <a
-                        href={formData.referenceUrl}
+                        href={normalizeOptionalHttpUrl(formData.referenceUrl) || formData.referenceUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="text-[#203B35] underline inline-flex items-center gap-1 hover:text-[#162A26] truncate max-w-full"
@@ -1529,7 +1833,7 @@ export function ClientBookingRequestFlow({
                   Requested Date &amp; Time
                 </span>
                 <span className="font-medium text-[#203B35]">
-                  {formatDisplayDate(formData.preferredDate)} ({selectedSlot.title})
+                  {formatDisplayDate(formData.preferredDate)} ({selectedSlot?.title ?? "Studio Session"})
                 </span>
               </div>
 
@@ -1618,6 +1922,27 @@ export function ClientBookingRequestFlow({
         )}
       </div>
 
+      {/* Persistent Review / Submission Error Banner (always visible above footer) */}
+      {step === "review" && (submitError || errors.acceptedTerms) && (
+        <div
+          role="alert"
+          className="border-t border-[#ae361c]/20 bg-[#ae361c]/10 px-5 sm:px-7 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px] font-medium text-[#ae361c]"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{submitError?.message || errors.acceptedTerms}</span>
+          </div>
+          {submitError?.isAuth && (
+            <Link
+              href="/login"
+              className="inline-flex items-center rounded-full bg-[#203B35] px-3 py-1 text-[11.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
+            >
+              Sign In
+            </Link>
+          )}
+        </div>
+      )}
+
       {/* Contextual Footer Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#203B35]/10 px-5 sm:px-7 py-4 bg-[#FAF8F3]">
         {step === "schedule" && (
@@ -1641,8 +1966,13 @@ export function ClientBookingRequestFlow({
               </button>
               <button
                 type="submit"
-                form="booking-schedule-form"
-                className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-5 py-2.5 text-[13.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
+                form={scheduleFormId}
+                disabled={
+                  dateAvailability.isFullyBooked ||
+                  !selectedSlot ||
+                  dateAvailability.unavailableSlotIds.has(selectedSlot.id)
+                }
+                className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-5 py-2.5 text-[13.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
               >
                 <span>Continue to Project Brief</span>
                 <ArrowRight className="h-4 w-4 text-[#9DB5A5]" />
@@ -1672,7 +2002,7 @@ export function ClientBookingRequestFlow({
               </button>
               <button
                 type="submit"
-                form="booking-requirements-form"
+                form={requirementsFormId}
                 className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-5 py-2.5 text-[13.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
               >
                 <span>Continue to Review</span>
@@ -1702,8 +2032,8 @@ export function ClientBookingRequestFlow({
                 Cancel
               </button>
               <button
-                type="submit"
-                form="booking-review-form"
+                type="button"
+                onClick={() => void handleSubmitBooking()}
                 disabled={isSubmitting}
                 className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-5 py-2.5 text-[13.5px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
               >

@@ -614,17 +614,6 @@ export function BookingsSection({
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          onOpenAlternativeModal(booking, "creator")
-                                        }
-                                        className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
-                                      >
-                                        <RotateCcw className="h-3 w-3 text-[#9DB5A5]" />
-                                        <span>Alternative Time</span>
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() =>
                                           onDeclineBooking(booking.id)
                                         }
                                         className="rounded-full px-2.5 py-1.5 text-xs font-medium text-[#5D635F] hover:text-[#ae361c]"
@@ -668,16 +657,6 @@ export function BookingsSection({
                                       >
                                         <RotateCcw className="h-3 w-3 text-[#5D635F]" />
                                         <span>Release</span>
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          onOpenAlternativeModal(booking, "creator")
-                                        }
-                                        className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
-                                      >
-                                        <span>Alternative Time</span>
                                       </button>
                                     </>
                                   )}
@@ -1039,21 +1018,6 @@ export function BookingsSection({
                               </span>
                             </button>
                           )}
-
-                          {/* Client can counter-propose if in negotiation */}
-                          {!hasCreatorProposal &&
-                            booking.status === "Pending" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onOpenAlternativeModal(booking, "client")
-                                }
-                                className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
-                              >
-                                <RotateCcw className="h-3 w-3 text-[#9DB5A5]" />
-                                <span>Propose Alternative</span>
-                              </button>
-                            )}
 
                           <button
                             type="button"

@@ -124,7 +124,7 @@ export function ProfileShowcaseTabs({
     ideas,
   } = profile;
   const visibleServicesCount =
-    perspective === "owner" ? services.length : publishedServicesCount;
+    publishedServicesCount;
   const [disciplineFilter, setDisciplineFilter] = useState<string>("All");
   const [projectSort, setProjectSort] = useState<"featured" | "likes" | "recent">("featured");
   const [postKindFilter, setPostKindFilter] = useState<"All" | PostKind>("All");

@@ -4,13 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { UpdateIdeaSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { canUserViewIdea, logIdeaActivity } from "@/lib/ideas";
+import { consolidateIdeaRoles } from "@/lib/idea-roles";
 import {
   IdeaActivityAction,
   IdeaApplicationStatus,
   IdeaInvitationStatus,
   IdeaParticipantStatus,
   IdeaStatus,
-  Prisma,
 } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -170,14 +170,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       });
     }
 
-    return apiSuccess({
-      ...idea,
-      roles: idea.roles.map((r) => ({
+    const consolidatedRoles = consolidateIdeaRoles(
+      idea.roles.map((r) => ({
         id: r.id,
         title: r.title,
         description: r.description,
         responsibilities: r.responsibilities,
-        skills: r.skills,
+        skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
         quantityNeeded: r.quantityNeeded,
         compensationType: r.compensationType,
         compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
@@ -189,7 +188,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           joinedAt: p.joinedAt,
           user: p.user,
         })),
-      })),
+      }))
+    );
+
+    return apiSuccess({
+      ...idea,
+      roles: consolidatedRoles,
       isOwner,
       isParticipant,
       isCollaborator,

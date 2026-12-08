@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -14,6 +14,7 @@ import {
   AlertCircle,
   HelpCircle,
   Image as ImageIcon,
+  Upload,
   Check,
   Palette,
   Camera,
@@ -97,6 +98,9 @@ export function CreateIdeaModal({
   const [description, setDescription] = useState("");
   const [coverImage, setCoverImage] = useState("");
   const [coverPreviewError, setCoverPreviewError] = useState(false);
+  const [coverUploadError, setCoverUploadError] = useState<string | null>(null);
+  const [coverFileName, setCoverFileName] = useState<string | null>(null);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step 2: Collaborator Roles
   const [roles, setRoles] = useState<RoleInputData[]>([{ ...DEFAULT_ROLE }]);
@@ -116,6 +120,7 @@ export function CreateIdeaModal({
       setStep(1);
       setError(null);
       setCoverPreviewError(false);
+      setCoverUploadError(null);
     }
   }, [isOpen]);
 
@@ -140,9 +145,43 @@ export function CreateIdeaModal({
     setDescription("");
     setCoverImage("");
     setCoverPreviewError(false);
+    setCoverUploadError(null);
+    setCoverFileName(null);
     setRoles([{ ...DEFAULT_ROLE }]);
     setSkillInput({});
     setError(null);
+  };
+
+  const MAX_COVER_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+  const handleCoverFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+      setCoverUploadError("Please select a PNG, JPG, GIF, WebP, or AVIF image file.");
+      return;
+    }
+
+    if (file.size > MAX_COVER_UPLOAD_BYTES) {
+      setCoverUploadError("Cover image must be 5 MB or smaller.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverImage(reader.result);
+        setCoverFileName(file.name);
+        setCoverPreviewError(false);
+        setCoverUploadError(null);
+      }
+    };
+    reader.onerror = () => {
+      setCoverUploadError("Could not read the selected image file.");
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleAddRole = () => {
@@ -487,8 +526,8 @@ export function CreateIdeaModal({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#203B35]/12 bg-[#F6F3EB]/75 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="rounded-2xl border border-[#203B35]/[0.12] bg-[#F6F3EB]/75 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="idea-cover-input"
                     className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#203B35]"
@@ -496,31 +535,82 @@ export function CreateIdeaModal({
                     <ImageIcon className="h-3.5 w-3.5 text-[#5D635F]" />
                     <span>Cover Image URL (Optional)</span>
                   </label>
-                  {coverImage && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={coverFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                      onChange={handleCoverFileSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => coverFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-white px-3 py-1 text-[11.5px] font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors shadow-sm"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{coverImage.startsWith("data:") ? "Replace Upload" : "Upload Image"}</span>
+                    </button>
+                    {coverImage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverImage("");
+                          setCoverFileName(null);
+                          setCoverPreviewError(false);
+                          setCoverUploadError(null);
+                        }}
+                        className="text-[11px] font-medium text-[#5D635F] hover:text-rose-600 transition-colors"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {coverImage.startsWith("data:") ? (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#203B35]/15 bg-white px-3.5 py-2 text-xs text-[#203B35]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#2E7D5B]" />
+                      <span className="truncate font-medium">
+                        {coverFileName ? `Uploaded: ${coverFileName}` : "Uploaded cover image ready"}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         setCoverImage("");
+                        setCoverFileName(null);
                         setCoverPreviewError(false);
+                        setCoverUploadError(null);
                       }}
-                      className="text-[11px] font-medium text-[#5D635F] hover:text-rose-600 transition-colors"
+                      className="shrink-0 text-[11px] font-semibold text-[#5D635F] hover:text-[#203B35] transition-colors"
                     >
-                      Clear
+                      Use URL instead
                     </button>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <input
+                    id="idea-cover-input"
+                    type="url"
+                    value={coverImage}
+                    onChange={(e) => {
+                      setCoverImage(e.target.value);
+                      setCoverFileName(null);
+                      setCoverPreviewError(false);
+                      setCoverUploadError(null);
+                    }}
+                    placeholder="https://images.unsplash.com/photo-..."
+                    className="w-full rounded-xl border border-[#203B35]/20 bg-white px-3.5 py-2 text-xs text-[#203B35] placeholder:text-[#92958F] focus:border-[#203B35] focus:outline-none focus:ring-2 focus:ring-[#203B35]/10"
+                  />
+                )}
 
-                <input
-                  id="idea-cover-input"
-                  type="url"
-                  value={coverImage}
-                  onChange={(e) => {
-                    setCoverImage(e.target.value);
-                    setCoverPreviewError(false);
-                  }}
-                  placeholder="https://images.unsplash.com/photo-..."
-                  className="w-full rounded-xl border border-[#203B35]/20 bg-white px-3.5 py-2 text-xs text-[#203B35] placeholder:text-[#92958F] focus:border-[#203B35] focus:outline-none focus:ring-2 focus:ring-[#203B35]/10"
-                />
+                {coverUploadError && (
+                  <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] text-rose-700">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    <span>{coverUploadError}</span>
+                  </div>
+                )}
 
                 {coverImage.trim() ? (
                   coverPreviewError ? (
@@ -540,7 +630,7 @@ export function CreateIdeaModal({
                   )
                 ) : (
                   <p className="text-[11px] text-[#5D635F]">
-                    No cover URL added — CreativeSpace will automatically display a curated {category} placeholder.
+                    Upload a PNG/JPG/WebP/GIF (max 5 MB) or paste an image URL — otherwise CreativeSpace displays curated {category} artwork.
                   </p>
                 )}
               </div>

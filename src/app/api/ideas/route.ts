@@ -3,8 +3,15 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CreateIdeaSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { logIdeaActivity, notifyIdeaUser } from "@/lib/ideas";
-import { IdeaActivityAction, IdeaApplicationStatus, IdeaParticipantStatus, IdeaStatus, Prisma } from "@prisma/client";
+import { logIdeaActivity } from "@/lib/ideas";
+import { consolidateIdeaRoles } from "@/lib/idea-roles";
+import {
+  IdeaActivityAction,
+  IdeaApplicationStatus,
+  IdeaParticipantStatus,
+  IdeaStatus,
+  Prisma,
+} from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -132,36 +139,42 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
-    // Format output
-    const items = ideas.map((idea) => ({
-      id: idea.id,
-      title: idea.title,
-      description: idea.description,
-      category: idea.category,
-      objectives: idea.objectives,
-      coverImage: idea.coverImage,
-      guidelines: idea.guidelines,
-      status: idea.status,
-      createdAt: idea.createdAt,
-      updatedAt: idea.updatedAt,
-      owner: idea.owner,
-      roles: idea.roles.map((r) => ({
-        id: r.id,
-        title: r.title,
-        description: r.description,
-        responsibilities: r.responsibilities,
-        skills: r.skills,
-        quantityNeeded: r.quantityNeeded,
-        compensationType: r.compensationType,
-        compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
-        compensationCurrency: r.compensationCurrency,
-        compensationRateType: r.compensationRateType,
-        acceptedCount: r._count.participants,
-      })),
-      totalRolesNeeded: idea.roles.reduce((acc, r) => acc + r.quantityNeeded, 0),
-      totalParticipantsCount: idea._count.participants,
-      pendingApplicationsCount: idea._count.applications,
-    }));
+    // Format output and consolidate any duplicate role entries sharing a title
+    const items = ideas.map((idea) => {
+      const consolidatedRoles = consolidateIdeaRoles(
+        idea.roles.map((r) => ({
+          id: r.id,
+          title: r.title,
+          description: r.description,
+          responsibilities: r.responsibilities,
+          skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+          quantityNeeded: r.quantityNeeded,
+          compensationType: r.compensationType,
+          compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
+          compensationCurrency: r.compensationCurrency,
+          compensationRateType: r.compensationRateType,
+          acceptedCount: r._count.participants,
+        }))
+      );
+
+      return {
+        id: idea.id,
+        title: idea.title,
+        description: idea.description,
+        category: idea.category,
+        objectives: idea.objectives,
+        coverImage: idea.coverImage,
+        guidelines: idea.guidelines,
+        status: idea.status,
+        createdAt: idea.createdAt,
+        updatedAt: idea.updatedAt,
+        owner: idea.owner,
+        roles: consolidatedRoles,
+        totalRolesNeeded: consolidatedRoles.reduce((acc, r) => acc + r.quantityNeeded, 0),
+        totalParticipantsCount: idea._count.participants,
+        pendingApplicationsCount: idea._count.applications,
+      };
+    });
 
     // Client-side skill filter if requested (skills are stored as JSON array)
     const filteredItems = skill
@@ -201,6 +214,22 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const validated = CreateIdeaSchema.parse(body);
 
+    const uniqueRoles = consolidateIdeaRoles(
+      validated.roles.map((r, idx) => ({
+        id: `pending-${idx}`,
+        title: r.title.trim(),
+        description: r.description ?? null,
+        responsibilities: r.responsibilities ?? null,
+        skills: r.skills,
+        quantityNeeded: r.quantityNeeded,
+        compensationType: r.compensationType,
+        compensationAmount: r.compensationAmount ?? null,
+        compensationCurrency: r.compensationCurrency,
+        compensationRateType: r.compensationRateType,
+        acceptedCount: 0,
+      }))
+    );
+
     const idea = await prisma.$transaction(async (tx) => {
       const newIdea = await tx.idea.create({
         data: {
@@ -214,7 +243,7 @@ export async function POST(req: NextRequest) {
           guidelines: validated.guidelines ?? null,
           status: validated.status,
           roles: {
-            create: validated.roles.map((r) => ({
+            create: uniqueRoles.map((r) => ({
               title: r.title,
               description: r.description ?? null,
               responsibilities: r.responsibilities ?? null,

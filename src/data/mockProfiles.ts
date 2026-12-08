@@ -174,6 +174,11 @@ export interface ProfileServiceItem {
   revisionsIncluded: string;
   deliverables: string[];
   isPublished: boolean;
+  durationMinutes?: number;
+  bufferMinutes?: number;
+  minNoticeHours?: number;
+  maxAdvanceDays?: number;
+  availabilitySlots?: string[];
 }
 
 export type ProfileIdeaStage =
@@ -354,11 +359,23 @@ export function sanitizePreviewImageUrl(raw: string | null | undefined): string 
 }
 
 export function formatServicePrice(service: Pick<ProfileServiceItem, "priceAmount" | "currency">): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: service.currency || "USD",
-    maximumFractionDigits: 0,
-  }).format(service.priceAmount);
+  const code = (service.currency || "USD").trim().toUpperCase() || "USD";
+  const amount = Number(service.priceAmount) || 0;
+  const hasDecimals = Math.abs(amount % 1) > 0.001;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: hasDecimals ? 2 : 0,
+    }).format(amount);
+  } catch {
+    const formattedNumber = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: hasDecimals ? 2 : 0,
+    }).format(amount);
+    return `${code} ${formattedNumber}`;
+  }
 }
 
 export function deriveInitials(displayName: string): string {

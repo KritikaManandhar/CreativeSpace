@@ -125,6 +125,26 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
 
       const expiresAt = new Date(now.getTime() + TWENTY_FOUR_HOURS_MS);
       const isCounter = isActiveProposalStatus(existing.proposalStatus);
+      const currentStartsAt =
+        existing.status === BookingStatus.Confirmed && existing.confirmedStartsAt
+          ? existing.confirmedStartsAt
+          : existing.requestedStartsAt;
+      const currentEndsAt =
+        existing.status === BookingStatus.Confirmed && existing.confirmedEndsAt
+          ? existing.confirmedEndsAt
+          : existing.requestedEndsAt;
+
+      if (
+        !isCounter &&
+        proposedStartsAt.getTime() === currentStartsAt.getTime() &&
+        proposedEndsAt.getTime() === currentEndsAt.getTime()
+      ) {
+        return apiError(
+          "SAME_SLOT",
+          "Please choose a different date or time window from the current booking slot.",
+          422
+        );
+      }
       const nextProposalStatus = isCreator
         ? BookingProposalStatus.ProposedByCreator
         : BookingProposalStatus.ProposedByClient;
@@ -160,7 +180,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
             });
           }
         } else {
-          // Verify original slot S1 isn't already taken by another booking's active reservation
+          // Protect original slot S1 during negotiation unless another booking already holds it
           const s1Conflicts = await tx.bookingSlotReservation.findMany({
             where: {
               creatorId: current.creatorId,
@@ -175,13 +195,6 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
               current.requestedStartsAt.getTime() <
                 res.endsAt.getTime() + res.bufferMinutes * 60000
           );
-          if (s1Blocked) {
-            throw new AppError(
-              "SLOT_CONFLICT",
-              "The original requested slot is now occupied or protected by another booking",
-              409
-            );
-          }
 
           const hasPrimary = await tx.bookingSlotReservation.findFirst({
             where: {
@@ -190,7 +203,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
               slotType: SlotReservationType.PrimaryRequest,
             },
           });
-          if (!hasPrimary) {
+          if (!s1Blocked && !hasPrimary) {
             await tx.bookingSlotReservation.create({
               data: {
                 bookingId: current.id,

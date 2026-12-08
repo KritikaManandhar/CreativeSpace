@@ -1,12 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, Briefcase, Clock } from "lucide-react";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
-import type { ExploreServiceItem } from "./exploreTypes";
+import { sanitizeExploreImageUrl, type ExploreServiceItem } from "./exploreTypes";
 
 interface ExploreServiceCardProps {
   service: ExploreServiceItem;
@@ -38,6 +38,8 @@ export function getExploreAvailabilityStyle(
 }
 
 export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
+  const [imageError, setImageError] = useState(false);
+  const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(service.coverUrl) : null;
   const serviceDetailHref = `/profile/${encodeURIComponent(service.creatorUsername)}?tab=services`;
   const creatorHref = `/profile/${encodeURIComponent(service.creatorUsername)}`;
   const initials = deriveInitials(service.creatorDisplayName || service.creatorUsername);
@@ -52,9 +54,11 @@ export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
           className="relative block aspect-[16/10] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
           aria-label={`View service ${service.title} by ${service.creatorDisplayName}`}
         >
-          {service.coverUrl ? (
+          {safeCoverUrl ? (
             <Image
-              src={service.coverUrl}
+              src={safeCoverUrl}
+              unoptimized={safeCoverUrl.startsWith("data:") || safeCoverUrl.startsWith("/api/")}
+              onError={() => setImageError(true)}
               alt={service.coverAlt || service.title}
               fill
               sizes="(max-width: 640px) 94vw, (max-width: 1024px) 46vw, 32vw"

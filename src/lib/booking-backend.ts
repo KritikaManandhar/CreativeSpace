@@ -142,16 +142,25 @@ export function resolveSlotWindow(params: {
   const day = parseInt(dateMatch[3], 10);
 
   const normalizedSlot = slotLabel.replace(/[–—]/g, "-");
-  const parts = normalizedSlot.split("-").map((p) => p.trim()).filter(Boolean);
+  const timeTokens =
+    normalizedSlot.match(/\b\d{1,2}(?::\d{2})?\s*(?:AM|PM)\b|\b\d{1,2}:\d{2}\b/gi) || [];
 
   let startMin: number | null = null;
   let endMin: number | null = null;
 
-  if (parts.length >= 2) {
-    startMin = parseTimeTokenToMinutes(parts[0]);
-    endMin = parseTimeTokenToMinutes(parts[1]);
-  } else if (parts.length === 1) {
-    startMin = parseTimeTokenToMinutes(parts[0]);
+  if (timeTokens.length >= 2) {
+    startMin = parseTimeTokenToMinutes(timeTokens[0] || "");
+    endMin = parseTimeTokenToMinutes(timeTokens[1] || "");
+  } else if (timeTokens.length === 1) {
+    startMin = parseTimeTokenToMinutes(timeTokens[0] || "");
+  } else {
+    const parts = normalizedSlot.split("-").map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      startMin = parseTimeTokenToMinutes(parts[0]);
+      endMin = parseTimeTokenToMinutes(parts[1]);
+    } else if (parts.length === 1) {
+      startMin = parseTimeTokenToMinutes(parts[0]);
+    }
   }
 
   if (startMin === null) {
@@ -545,6 +554,21 @@ export async function expireSingleBookingProposal(bookingId: string) {
   });
 }
 
+export function normalizeServiceCoverUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const publicBucketMatch = trimmed.match(/\/storage\/v1\/object\/public\/[^/]+\/((?:posts|services)\/[^?#]+)/);
+  if (publicBucketMatch && publicBucketMatch[1]) {
+    try {
+      const decodedPath = decodeURIComponent(publicBucketMatch[1]);
+      return `/api/services/cover?path=${encodeURIComponent(decodedPath)}`;
+    } catch {
+      return `/api/services/cover?path=${encodeURIComponent(publicBucketMatch[1])}`;
+    }
+  }
+  return trimmed;
+}
 export function serializeService(svc: any) {
   const deliverables = parseStringArray(svc.deliverables);
   const availabilitySlots = parseStringArray(svc.availabilitySlots);
@@ -569,7 +593,7 @@ export function serializeService(svc: any) {
     shortDescription: svc.shortDescription || svc.description?.slice(0, 180) || "",
     fullDescription: svc.description,
     description: svc.description,
-    coverUrl: svc.coverUrl ?? null,
+    coverUrl: normalizeServiceCoverUrl(svc.coverUrl),
     coverAlt: svc.coverAlt ?? null,
     pricingModel: svc.pricingModel || "Fixed price",
     priceAmount,
@@ -686,6 +710,7 @@ export function serializeBooking(booking: BookingWithRelations, viewerUserId?: s
     serviceId: booking.serviceId,
     serviceTitle: booking.service.title,
     serviceCategory: booking.service.category,
+    serviceAvailabilitySlots: parseStringArray(booking.service.availabilitySlots),
     priceAmount: minorUnitsToAmount(booking.agreedPriceInMinorUnits),
     priceInMinorUnits: String(booking.agreedPriceInMinorUnits),
     currency: booking.currency,

@@ -36,11 +36,31 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     const body = await req.json();
     const validated = CreateIdeaRoleInputSchema.parse(body);
+    const trimmedTitle = validated.title.trim();
+
+    const existingDuplicate = await prisma.ideaRole.findFirst({
+      where: {
+        ideaId: id,
+        title: {
+          equals: trimmedTitle,
+          mode: "insensitive",
+        },
+      },
+      select: { id: true },
+    });
+
+    if (existingDuplicate) {
+      return apiError(
+        "DUPLICATE_ROLE",
+        "A role with this title already exists on this Idea.",
+        409
+      );
+    }
 
     const newRole = await prisma.ideaRole.create({
       data: {
         ideaId: id,
-        title: validated.title,
+        title: trimmedTitle,
         description: validated.description ?? null,
         responsibilities: validated.responsibilities ?? null,
         skills: validated.skills,

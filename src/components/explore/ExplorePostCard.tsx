@@ -6,7 +6,7 @@ import Image from "next/image";
 import { ArrowUpRight, Feather, Heart, MessageCircle } from "lucide-react";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
-import type { ExplorePostItem } from "./exploreTypes";
+import { sanitizeExploreImageUrl, type ExplorePostItem } from "./exploreTypes";
 
 interface ExplorePostCardProps {
   post: ExplorePostItem;
@@ -29,6 +29,8 @@ function getPostBadgeStyle(kind: string): string {
 
 export function ExplorePostCard({ post }: ExplorePostCardProps) {
   const [liked, setLiked] = useState(false);
+  const [imageError, setImageError] = useState(false);
+  const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(post.coverUrl) : null;
   const baseLikes = post.likesCount ?? 0;
   const currentLikes = baseLikes + (liked ? 1 : 0);
 
@@ -65,14 +67,16 @@ export function ExplorePostCard({ post }: ExplorePostCardProps) {
         </div>
 
         {/* Optional Media Preview */}
-        {post.coverUrl && (
+        {safeCoverUrl && (
           <Link
             href={postFeedHref}
             className="relative block aspect-[16/9] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
             aria-label={`View post media for ${post.title || "post"}`}
           >
             <Image
-              src={post.coverUrl}
+              src={safeCoverUrl}
+              unoptimized={safeCoverUrl.startsWith("data:") || safeCoverUrl.startsWith("/api/")}
+              onError={() => setImageError(true)}
               alt={post.coverAlt || post.title || "Post media"}
               fill
               sizes="(max-width: 640px) 94vw, (max-width: 1024px) 46vw, 32vw"

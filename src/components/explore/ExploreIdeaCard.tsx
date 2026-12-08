@@ -6,7 +6,7 @@ import Image from "next/image";
 import { ArrowUpRight, Lightbulb, Users, Sparkles, Coins } from "lucide-react";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
-import type { ExploreIdeaItem } from "./exploreTypes";
+import { sanitizeExploreImageUrl, type ExploreIdeaItem } from "./exploreTypes";
 
 interface ExploreIdeaCardProps {
   idea: ExploreIdeaItem;
@@ -43,6 +43,7 @@ export function getExploreIdeaStatusStyle(status: string): {
 
 export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
   const [imageError, setImageError] = useState(false);
+  const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(idea.coverUrl) : null;
   const ideaDetailHref = `/ideas/${encodeURIComponent(idea.id)}`;
   const creatorHref = `/profile/${encodeURIComponent(idea.creator.username)}`;
   const initials = deriveInitials(idea.creator.displayName || idea.creator.username);
@@ -63,9 +64,10 @@ export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
           className="relative block aspect-[16/10] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
           aria-label={`View idea ${idea.title} by ${idea.creator.displayName}`}
         >
-          {idea.coverUrl && !imageError ? (
+          {safeCoverUrl ? (
             <Image
-              src={idea.coverUrl}
+              src={safeCoverUrl}
+              unoptimized={safeCoverUrl.startsWith("data:") || safeCoverUrl.startsWith("/api/")}
               alt={idea.coverAlt || idea.title}
               fill
               sizes="(max-width: 640px) 94vw, (max-width: 1024px) 46vw, 32vw"

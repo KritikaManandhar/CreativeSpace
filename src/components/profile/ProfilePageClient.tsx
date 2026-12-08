@@ -54,6 +54,7 @@ export interface InitialCreatorPortfolioData {
   isFollowing: boolean;
   projects: ProfileDisplayProject[];
   posts?: ProfilePostItem[];
+  services?: ProfileServiceItem[];
   ideas?: ProfileDisplayIdea[];
   viewerId?: string | null;
 }
@@ -114,6 +115,7 @@ function buildHydratedProfile(
   );
 
   const postsList = initialPortfolio.posts && initialPortfolio.posts.length > 0 ? initialPortfolio.posts : base.posts;
+  const servicesList = Array.isArray(initialPortfolio.services) ? initialPortfolio.services : [];
   const ideasList = initialPortfolio.ideas && initialPortfolio.ideas.length > 0 ? initialPortfolio.ideas : base.ideas;
 
   return {
@@ -132,11 +134,13 @@ function buildHydratedProfile(
     disciplines:
       creator.disciplines.length > 0 ? creator.disciplines : base.disciplines,
     socialLinks: creator.socialLinks,
+    services: servicesList,
     posts: postsList,
     ideas: ideasList,
     stats: {
       ...base.stats,
       projects: initialPortfolio.projects.length,
+      services: servicesList.filter((s) => s.isPublished).length,
       posts: postsList.length,
       ideas: ideasList.length,
       followers: creator.stats.followers,
@@ -253,8 +257,8 @@ export function ProfilePageClient({
   const [selectedService, setSelectedService] = useState<ProfileServiceItem | null>(
     () => {
       if (initialServiceId) {
-        const initialProfile = resolveMockProfile(username);
-        const match = initialProfile.services.find((s) => s.id === initialServiceId);
+        const hydrated = buildHydratedProfile(username, initialPortfolio);
+        const match = hydrated.services.find((s) => s.id === initialServiceId);
         if (
           match &&
           (match.isPublished || resolveIsAccountOwner(username, initialPortfolio))
@@ -305,9 +309,9 @@ export function ProfilePageClient({
 
   // Sync when navigating between `/profile/[username]` routes
   useEffect(() => {
-    const fresh = resolveMockProfile(username);
+    const nextProfile = buildHydratedProfile(username, initialPortfolio);
     const ownerForRoute = resolveIsAccountOwner(username, initialPortfolio);
-    setProfile(buildHydratedProfile(username, initialPortfolio));
+    setProfile(nextProfile);
     setPerspective(ownerForRoute ? "owner" : "visitor");
     if (
       initialTab === "services" ||
@@ -332,7 +336,7 @@ export function ProfilePageClient({
     setSelectedProject(null);
 
     if (initialServiceId) {
-      const match = fresh.services.find((s) => s.id === initialServiceId);
+      const match = nextProfile.services.find((s) => s.id === initialServiceId);
       if (match && (match.isPublished || ownerForRoute)) {
         setSelectedService(match);
         setServiceInitialMode(

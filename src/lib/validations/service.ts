@@ -126,7 +126,7 @@ export const CreateServiceSchema = z
       .max(25, "Cannot list more than 25 deliverables")
       .default([]),
     availabilitySlots: z
-      .array(z.string().trim().min(1).max(120))
+      .array(z.string().trim().min(1).max(320))
       .max(30, "Cannot list more than 30 availability slots")
       .default([]),
     isPublished: z.boolean().optional(),
@@ -179,7 +179,7 @@ export const UpdateServiceSchema = z.object({
   sessionFormat: z.string().trim().min(1).max(120).optional(),
   revisionsIncluded: z.string().trim().min(1).max(120).optional(),
   deliverables: z.array(z.string().trim().min(1).max(200)).max(25).optional(),
-  availabilitySlots: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+  availabilitySlots: z.array(z.string().trim().min(1).max(320)).max(30).optional(),
   isPublished: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });

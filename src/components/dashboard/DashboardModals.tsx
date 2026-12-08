@@ -43,6 +43,13 @@ import {
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import {
+  PRESET_BOOKING_TIME_SLOTS,
+  buildTimeRangeLabel,
+  parseServiceTimeSlots,
+  serializeServiceTimeSlots,
+  type CreatorTimeSlotConfig,
+} from "@/lib/service-slots";
+import {
   extractYouTubeId,
   getYouTubeThumbnail,
   getYouTubeEmbedUrl,
@@ -2228,9 +2235,113 @@ export function PublishPostModal({
 interface CreateServiceModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (service: Partial<ProfileServiceItem>) => void;
+  onSubmit: (service: Partial<ProfileServiceItem>) => Promise<void> | void;
   onDelete?: (serviceId: string) => void;
   initialService?: ProfileServiceItem | null;
+}
+
+type ServiceModalTab = "core" | "pricing" | "timeslots";
+type ServiceChargeUnit = "project" | "deliverable" | "hourly" | "day" | "session";
+
+const SERVICE_COVER_PRESETS = [
+  { label: "Illustration", url: "/images/landing/artwork-illustration.jpg" },
+  { label: "Photography", url: "/images/landing/artwork-photography.jpg" },
+  { label: "Graphic Design", url: "/images/landing/artwork-graphic-design.jpg" },
+  { label: "Animation", url: "/images/landing/artwork-animation.jpg" },
+  { label: "Ceramics", url: "/images/landing/artwork-ceramics.jpg" },
+  { label: "Writing", url: "/images/landing/artwork-writing.jpg" },
+  { label: "UI/UX", url: "/images/landing/artwork-uiux.jpg" },
+  { label: "Digital Art", url: "/images/landing/artwork-digital-art.jpg" },
+];
+
+const SERVICE_CURRENCY_CATALOG: { code: string; symbol: string; name: string }[] = [
+  { code: "USD", symbol: "$", name: "US Dollar" },
+  { code: "EUR", symbol: "€", name: "Euro" },
+  { code: "GBP", symbol: "£", name: "British Pound" },
+  { code: "NPR", symbol: "Rs", name: "Nepalese Rupee" },
+  { code: "INR", symbol: "₹", name: "Indian Rupee" },
+  { code: "CAD", symbol: "C$", name: "Canadian Dollar" },
+  { code: "AUD", symbol: "A$", name: "Australian Dollar" },
+  { code: "JPY", symbol: "¥", name: "Japanese Yen" },
+  { code: "CHF", symbol: "CHF", name: "Swiss Franc" },
+  { code: "SGD", symbol: "S$", name: "Singapore Dollar" },
+  { code: "NZD", symbol: "NZ$", name: "New Zealand Dollar" },
+  { code: "SEK", symbol: "kr", name: "Swedish Krona" },
+];
+
+const SERVICE_CHARGE_UNITS: {
+  id: ServiceChargeUnit;
+  label: string;
+  hint: string;
+  placeholder: string;
+  supportsTimedSlot?: boolean;
+}[] = [
+  {
+    id: "project",
+    label: "Per Project",
+    hint: "Full commission or creative package",
+    placeholder: "e.g. 1-2 weeks",
+  },
+  {
+    id: "deliverable",
+    label: "Per Deliverable",
+    hint: "Per artwork, track, page, or piece",
+    placeholder: "e.g. Per finished artwork · 5-day turnaround",
+  },
+  {
+    id: "hourly",
+    label: "Hourly Rate",
+    hint: "Billed by studio or consulting hour",
+    placeholder: "e.g. Per hour · billed in 1h increments",
+    supportsTimedSlot: true,
+  },
+  {
+    id: "day",
+    label: "Day Rate",
+    hint: "Shoots, workshops, or studio days",
+    placeholder: "e.g. Full 8-hour studio day",
+  },
+  {
+    id: "session",
+    label: "Timed Session",
+    hint: "Live calls, shoots, or 1:1 sessions",
+    placeholder: "e.g. 60 min live session",
+    supportsTimedSlot: true,
+  },
+];
+
+const REVISION_PRESETS = [
+  "1 revision round",
+  "2 structured review rounds",
+  "3 review rounds",
+  "Unlimited minor tweaks",
+];
+
+function inferChargeUnit(estimated?: string, durationMins?: number): ServiceChargeUnit {
+  const lower = (estimated || "").toLowerCase();
+  if (lower.includes("hour") || lower.includes("/hr")) return "hourly";
+  if (lower.includes("day")) return "day";
+  if (
+    lower.includes("deliverable") ||
+    lower.includes("piece") ||
+    lower.includes("item") ||
+    lower.includes("artwork") ||
+    lower.includes("track")
+  ) {
+    return "deliverable";
+  }
+  if (lower.includes("min") || lower.includes("session") || (durationMins && lower === "")) {
+    return "session";
+  }
+  return "project";
+}
+
+function getCurrencyMeta(code: string): { code: string; symbol: string; name: string } | null {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return null;
+  const found = SERVICE_CURRENCY_CATALOG.find((c) => c.code === normalized);
+  if (found) return found;
+  return { code: normalized, symbol: normalized, name: normalized };
 }
 
 export function CreateServiceModal({
@@ -2240,248 +2351,1779 @@ export function CreateServiceModal({
   onDelete,
   initialService,
 }: CreateServiceModalProps) {
+  const [activeTab, setActiveTab] = useState<ServiceModalTab>("core");
+
+  // Tab 1: Core Offering (no pre-filled defaults for new services)
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Illustration");
-  const [priceAmount, setPriceAmount] = useState<number>(450);
-  const [pricingModel, setPricingModel] = useState<ProfileServiceItem["pricingModel"]>("Fixed price");
-  const [duration, setDuration] = useState("1-2 weeks");
+  const [category, setCategory] = useState("");
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverAlt, setCoverAlt] = useState("");
+  const [coverBroken, setCoverBroken] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [shortDesc, setShortDesc] = useState("");
+  const [fullDescription, setFullDescription] = useState("");
+
+  // Tab 2: Pricing & Deliverables (no pre-filled defaults for new services)
+  const [pricingModel, setPricingModel] =
+    useState<ProfileServiceItem["pricingModel"] | "">("");
+  const [chargeUnit, setChargeUnit] = useState<ServiceChargeUnit | "">("");
+  const [priceAmount, setPriceAmount] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [isCustomCurrency, setIsCustomCurrency] = useState(false);
+  const [estimatedDuration, setEstimatedDuration] = useState("");
+  const [includeTimedSlot, setIncludeTimedSlot] = useState(false);
+  const [durationMinutes, setDurationMinutes] = useState("");
+  const [revisionsIncluded, setRevisionsIncluded] = useState("");
+  const [deliverables, setDeliverables] = useState<string[]>([]);
+  const [deliverableInput, setDeliverableInput] = useState("");
   const [isPublished, setIsPublished] = useState(true);
+
+  // Tab 3: Time Slots & Booking Visibility
+  const [timeSlots, setTimeSlots] = useState<CreatorTimeSlotConfig[]>([]);
+  const [customSlotTitle, setCustomSlotTitle] = useState("");
+  const [customSlotMode, setCustomSlotMode] = useState<"timed" | "async">("timed");
+  const [customStartTime, setCustomStartTime] = useState("");
+  const [customEndTime, setCustomEndTime] = useState("");
+  const [customSlotFormatTag, setCustomSlotFormatTag] = useState("");
+  const [customSlotDescription, setCustomSlotDescription] = useState("");
+
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   React.useEffect(() => {
     if (!isOpen) return;
+    setActiveTab("core");
+    setErrorNotice(null);
+    setFieldErrors({});
+    setCoverBroken(false);
+    setDeliverableInput("");
+    setCustomSlotTitle("");
+    setCustomSlotMode("timed");
+    setCustomStartTime("");
+    setCustomEndTime("");
+    setCustomSlotFormatTag("");
+    setCustomSlotDescription("");
+    setIsSubmitting(false);
+
     if (initialService) {
+      const normalizedCurr = (initialService.currency || "").toUpperCase();
+      const inCatalog = SERVICE_CURRENCY_CATALOG.some((c) => c.code === normalizedCurr);
+      const inferredUnit = inferChargeUnit(
+        initialService.estimatedDuration,
+        initialService.durationMinutes
+      );
+
       setTitle(initialService.title || "");
-      setCategory(initialService.category || "Illustration");
-      setPriceAmount(initialService.priceAmount ?? 450);
-      setPricingModel(initialService.pricingModel || "Fixed price");
-      setDuration(initialService.estimatedDuration || "1-2 weeks");
+      setCategory(initialService.category || "");
+      setCoverUrl(initialService.coverUrl || "");
+      setCoverAlt(initialService.coverAlt || "");
       setShortDesc(initialService.shortDescription || "");
+      setFullDescription(initialService.fullDescription || "");
+      setPricingModel(initialService.pricingModel || "");
+      setChargeUnit(inferredUnit);
+      setPriceAmount(
+        typeof initialService.priceAmount === "number"
+          ? String(initialService.priceAmount)
+          : ""
+      );
+      setCurrency(normalizedCurr);
+      setIsCustomCurrency(Boolean(normalizedCurr && !inCatalog));
+      setEstimatedDuration(initialService.estimatedDuration || "");
+      setIncludeTimedSlot(inferredUnit === "session" || Boolean(initialService.durationMinutes && inferredUnit === "hourly"));
+      setDurationMinutes(
+        typeof initialService.durationMinutes === "number" && initialService.durationMinutes > 0
+          ? String(initialService.durationMinutes)
+          : ""
+      );
+      setRevisionsIncluded(initialService.revisionsIncluded || "");
+      setDeliverables(
+        Array.isArray(initialService.deliverables) ? initialService.deliverables : []
+      );
+      const parsedSlots = parseServiceTimeSlots(initialService.availabilitySlots);
+      setTimeSlots(
+        parsedSlots.length > 0
+          ? parsedSlots
+          : PRESET_BOOKING_TIME_SLOTS.map((slot) => ({
+              ...slot,
+              visible: true,
+              isPreset: true,
+            }))
+      );
       setIsPublished(initialService.isPublished ?? true);
     } else {
       setTitle("");
-      setCategory("Illustration");
-      setPriceAmount(450);
-      setPricingModel("Fixed price");
-      setDuration("1-2 weeks");
+      setCategory("");
+      setCoverUrl("");
+      setCoverAlt("");
       setShortDesc("");
+      setFullDescription("");
+      setPricingModel("");
+      setChargeUnit("");
+      setPriceAmount("");
+      setCurrency("");
+      setIsCustomCurrency(false);
+      setEstimatedDuration("");
+      setIncludeTimedSlot(false);
+      setDurationMinutes("");
+      setRevisionsIncluded("");
+      setDeliverables([]);
+      setTimeSlots([]);
       setIsPublished(true);
     }
   }, [isOpen, initialService]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
+  const categoryOptions =
+    category && !DISCIPLINE_OPTIONS.includes(category)
+      ? [category, ...DISCIPLINE_OPTIONS]
+      : DISCIPLINE_OPTIONS;
 
-    onSubmit({
-      id: initialService?.id || `srv-${Date.now()}`,
-      title: title.trim(),
-      category,
-      shortDescription:
-        shortDesc.trim() || "Commission offering crafted in studio atelier.",
-      fullDescription:
-        initialService?.fullDescription ||
-        shortDesc.trim() ||
-        "Comprehensive service package tailored to creative commissions.",
-      coverUrl: initialService?.coverUrl || "/images/landing/artwork-illustration.jpg",
-      coverAlt: title.trim(),
-      pricingModel,
-      priceAmount,
-      currency: initialService?.currency || "USD",
-      estimatedDuration: duration,
-      availabilityStatus: initialService?.availabilityStatus || "Available",
-      availabilityDetail: initialService?.availabilityDetail || "Booking active slots this quarter",
-      sessionFormat: initialService?.sessionFormat || "Async milestone reviews + kickoff call",
-      minNotice: initialService?.minNotice || "72 hours notice",
-      revisionsIncluded: initialService?.revisionsIncluded || "2 structured review rounds",
-      deliverables: initialService?.deliverables?.length
-        ? initialService.deliverables
-        : [
-            "High-resolution production files",
-            "Color-graded print plates",
-            "Commercial usage summary",
-          ],
-      isPublished,
-    });
-    onClose();
+  const currencyMeta = getCurrencyMeta(currency);
+  const parsedPrice = priceAmount.trim() === "" ? NaN : Number(priceAmount);
+  const formattedRatePreview = Number.isFinite(parsedPrice)
+    ? parsedPrice.toLocaleString()
+    : "--";
+  const activeUnitConfig =
+    SERVICE_CHARGE_UNITS.find((u) => u.id === chargeUnit) || null;
+
+  const handleSelectChargeUnit = (nextUnit: ServiceChargeUnit) => {
+    const nextConfig = SERVICE_CHARGE_UNITS.find((u) => u.id === nextUnit);
+    setChargeUnit(nextUnit);
+    clearFieldError("chargeUnit");
+
+    if (nextUnit === "session") {
+      setIncludeTimedSlot(true);
+    } else if (!nextConfig?.supportsTimedSlot) {
+      setIncludeTimedSlot(false);
+    }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg rounded-3xl border border-[#203B35]/15 bg-[#FAF8F3] p-6 sm:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-full text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35] transition-colors"
-        >
-          <X className="h-4 w-4" />
-        </button>
+  const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setErrorNotice("Cover artwork must be an image (PNG, JPG, WebP, or GIF).");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorNotice("Cover image must be under 8 MB.");
+      return;
+    }
 
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8BDE0]/40 text-[#203B35]">
-            <Briefcase className="h-4 w-4" />
+    setIsUploadingCover(true);
+    setErrorNotice(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const uploadRes = await fetch("/api/services/cover", {
+        method: "POST",
+        body: formData,
+      });
+      const uploadJson = await uploadRes.json().catch(() => null);
+      const uploadedCoverUrl = uploadJson?.data?.coverUrl;
+      if (!uploadRes.ok || !uploadedCoverUrl) {
+        throw new Error(uploadJson?.error?.message || "Failed to upload cover artwork.");
+      }
+
+      setCoverUrl(uploadedCoverUrl);
+      setCoverBroken(false);
+      clearFieldError("coverUrl");
+      if (!coverAlt.trim()) {
+        setCoverAlt(file.name.replace(/\.[^/.]+$/, ""));
+      }
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to upload cover image. Please try another file or paste an HTTPS image URL."
+      );
+    } finally {
+      setIsUploadingCover(false);
+      e.target.value = "";
+    }
+  };
+
+  const addDeliverable = (value?: string) => {
+    const item = (value ?? deliverableInput).trim();
+    if (!item || item.length > 200) return;
+    if (deliverables.length >= 25) {
+      setErrorNotice("Services can list at most 25 deliverables.");
+      return;
+    }
+    if (!deliverables.includes(item)) {
+      setDeliverables((prev) => [...prev, item]);
+      clearFieldError("deliverables");
+    }
+    if (value === undefined) setDeliverableInput("");
+    setErrorNotice(null);
+  };
+
+  const removeDeliverable = (idx: number) => {
+    setDeliverables((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const togglePresetSlot = (preset: (typeof PRESET_BOOKING_TIME_SLOTS)[number]) => {
+    setTimeSlots((prev) => {
+      const exists = prev.some((slot) => slot.id === preset.id);
+      if (exists) {
+        return prev.filter((slot) => slot.id !== preset.id);
+      }
+      return [
+        ...prev,
+        {
+          ...preset,
+          visible: true,
+          isPreset: true,
+        },
+      ];
+    });
+    clearFieldError("timeSlots");
+    setErrorNotice(null);
+  };
+
+  const toggleSlotVisibility = (slotId: string) => {
+    setTimeSlots((prev) =>
+      prev.map((slot) =>
+        slot.id === slotId ? { ...slot, visible: !slot.visible } : slot
+      )
+    );
+    clearFieldError("timeSlots");
+    setErrorNotice(null);
+  };
+
+  const removeTimeSlot = (slotId: string) => {
+    setTimeSlots((prev) => prev.filter((slot) => slot.id !== slotId));
+    clearFieldError("timeSlots");
+  };
+
+  const addCustomTimeSlot = () => {
+    const trimmedTitle = customSlotTitle.trim();
+    if (trimmedTitle.length < 2) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        customSlotTitle: "Enter a time slot title (at least 2 characters).",
+      }));
+      return;
+    }
+
+    let resolvedRange = "Milestone Day · Asynchronous";
+    if (customSlotMode === "timed") {
+      const built = buildTimeRangeLabel(customStartTime, customEndTime);
+      if (!built) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          customSlotTime:
+            "Select a valid start and end time (end time must be later than start time).",
+        }));
+        return;
+      }
+      resolvedRange = built;
+    }
+
+    if (timeSlots.length >= 30) {
+      setErrorNotice("Services can configure at most 30 time slots.");
+      return;
+    }
+
+    const newSlot: CreatorTimeSlotConfig = {
+      id: `slot-custom-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`,
+      title: trimmedTitle.slice(0, 60),
+      timeRange: resolvedRange,
+      formatTag:
+        customSlotFormatTag.trim().slice(0, 30) ||
+        (customSlotMode === "async" ? "Async Studio" : "Live Studio Call"),
+      description:
+        customSlotDescription.trim().slice(0, 120) ||
+        (customSlotMode === "async"
+          ? "Asynchronous kickoff review on the selected date without a fixed live call."
+          : "Creator-scheduled creative session window for briefing and milestone alignment."),
+      visible: true,
+      isPreset: false,
+    };
+
+    setTimeSlots((prev) => [...prev, newSlot]);
+    setCustomSlotTitle("");
+    setCustomStartTime("");
+    setCustomEndTime("");
+    setCustomSlotFormatTag("");
+    setCustomSlotDescription("");
+    clearFieldError("customSlotTitle");
+    clearFieldError("customSlotTime");
+    clearFieldError("timeSlots");
+    setErrorNotice(null);
+  };
+
+  const validateCoreTab = (): { errors: Record<string, string>; firstMessage: string | null } => {
+    const errors: Record<string, string> = {};
+    const trimmedTitle = title.trim();
+    const trimmedCategory = category.trim();
+    const trimmedShort = shortDesc.trim();
+    const trimmedFull = fullDescription.trim();
+    const trimmedCover = coverUrl.trim();
+
+    if (trimmedTitle.length < 2) {
+      errors.title = "Service title is required (minimum 2 characters).";
+    } else if (trimmedTitle.length > 120) {
+      errors.title = "Service title cannot exceed 120 characters.";
+    }
+    if (!trimmedCategory) {
+      errors.category = "Please select a discipline / category.";
+    }
+    if (trimmedCover.length > 2048) {
+      errors.coverUrl = "Cover image URL cannot exceed 2048 characters.";
+    }
+    if (trimmedShort.length < 10) {
+      errors.shortDesc = "Short summary is required (minimum 10 characters).";
+    }
+    if (trimmedFull.length < 10) {
+      errors.fullDescription = "Full scope & process is required (minimum 10 characters).";
+    }
+
+    const firstKey = Object.keys(errors)[0];
+    return {
+      errors,
+      firstMessage: firstKey ? errors[firstKey] : null,
+    };
+  };
+
+  const validatePricingTab = (): { errors: Record<string, string>; firstMessage: string | null } => {
+    const errors: Record<string, string> = {};
+    const trimmedCurrency = currency.trim().toUpperCase();
+    const numericPrice = priceAmount.trim() === "" ? NaN : Number(priceAmount);
+    const trimmedScope = estimatedDuration.trim();
+    const trimmedRevisions = revisionsIncluded.trim();
+    const parsedSlotMins = durationMinutes.trim() === "" ? NaN : Number(durationMinutes);
+
+    if (!pricingModel) {
+      errors.pricingModel = "Please select a pricing model.";
+    }
+    if (!chargeUnit) {
+      errors.chargeUnit = "Please choose how you charge.";
+    }
+    if (!trimmedCurrency || !/^[A-Z]{3,6}$/.test(trimmedCurrency)) {
+      errors.currency = "Currency is required (3 to 6 letter ISO code, e.g. USD, EUR, NPR).";
+    }
+    if (
+      priceAmount.trim() === "" ||
+      !Number.isFinite(numericPrice) ||
+      numericPrice < 0 ||
+      numericPrice > 10_000_000
+    ) {
+      errors.priceAmount = "Rate amount is required (between 0 and 10,000,000).";
+    }
+    if (!trimmedScope) {
+      errors.estimatedDuration = "Turnaround / billing scope is required.";
+    }
+    if (
+      includeTimedSlot &&
+      (!Number.isInteger(parsedSlotMins) || parsedSlotMins < 5 || parsedSlotMins > 1440)
+    ) {
+      errors.durationMinutes = "Timed session length must be between 5 and 1440 minutes.";
+    }
+    if (!trimmedRevisions) {
+      errors.revisionsIncluded = "Revisions included is required.";
+    }
+    if (deliverables.length === 0) {
+      errors.deliverables = "Add at least one client deliverable.";
+    }
+
+    const firstKey = Object.keys(errors)[0];
+    return {
+      errors,
+      firstMessage: firstKey ? errors[firstKey] : null,
+    };
+  };
+
+  const validateTimeSlotsTab = (): { errors: Record<string, string>; firstMessage: string | null } => {
+    const errors: Record<string, string> = {};
+    const visibleSlots = timeSlots.filter((slot) => slot.visible);
+    if (timeSlots.length === 0) {
+      errors.timeSlots = "Select at least one studio preset or create a custom time slot.";
+    } else if (visibleSlots.length === 0) {
+      errors.timeSlots =
+        "Mark at least one time slot as visible so clients can pick a window when booking.";
+    }
+    const firstKey = Object.keys(errors)[0];
+    return {
+      errors,
+      firstMessage: firstKey ? errors[firstKey] : null,
+    };
+  };
+
+  const handleNextStep = () => {
+    if (activeTab === "core") {
+      const coreValidation = validateCoreTab();
+      if (coreValidation.firstMessage) {
+        setFieldErrors((prev) => ({ ...prev, ...coreValidation.errors }));
+        setErrorNotice(coreValidation.firstMessage);
+        return;
+      }
+      setErrorNotice(null);
+      setActiveTab("pricing");
+      return;
+    }
+
+    if (activeTab === "pricing") {
+      const pricingValidation = validatePricingTab();
+      if (pricingValidation.firstMessage) {
+        setFieldErrors((prev) => ({ ...prev, ...pricingValidation.errors }));
+        setErrorNotice(pricingValidation.firstMessage);
+        return;
+      }
+      setErrorNotice(null);
+      setActiveTab("timeslots");
+    }
+  };
+
+  const saveService = async (publishOverride?: boolean) => {
+    const coreValidation = validateCoreTab();
+    const pricingValidation = validatePricingTab();
+    const timeSlotsValidation = validateTimeSlotsTab();
+    const allErrors = {
+      ...coreValidation.errors,
+      ...pricingValidation.errors,
+      ...timeSlotsValidation.errors,
+    };
+
+    if (coreValidation.firstMessage) {
+      setFieldErrors(allErrors);
+      setActiveTab("core");
+      setErrorNotice(coreValidation.firstMessage);
+      return;
+    }
+
+    if (pricingValidation.firstMessage) {
+      setFieldErrors(allErrors);
+      setActiveTab("pricing");
+      setErrorNotice(pricingValidation.firstMessage);
+      return;
+    }
+
+    if (timeSlotsValidation.firstMessage) {
+      setFieldErrors(allErrors);
+      setActiveTab("timeslots");
+      setErrorNotice(timeSlotsValidation.firstMessage);
+      return;
+    }
+
+    const trimmedTitle = title.trim();
+    const trimmedCategory = category.trim();
+    const trimmedShort = shortDesc.trim();
+    const trimmedFull = fullDescription.trim();
+    const trimmedCover = coverUrl.trim();
+    const trimmedCurrency = currency.trim().toUpperCase();
+    const numericPrice = Number(priceAmount);
+    const parsedSlotMins = Number(durationMinutes);
+    const nextPublished =
+      typeof publishOverride === "boolean" ? publishOverride : isPublished;
+
+    setFieldErrors({});
+    setErrorNotice(null);
+    setIsSubmitting(true);
+    try {
+      await onSubmit({
+        id: initialService?.id || `srv-${Date.now()}`,
+        title: trimmedTitle,
+        category: trimmedCategory,
+        shortDescription: trimmedShort,
+        fullDescription: trimmedFull,
+        coverUrl: trimmedCover || "",
+        coverAlt: coverAlt.trim() || trimmedTitle,
+        pricingModel: pricingModel as ProfileServiceItem["pricingModel"],
+        priceAmount: numericPrice,
+        currency: trimmedCurrency,
+        estimatedDuration: estimatedDuration.trim(),
+        durationMinutes: includeTimedSlot
+          ? Math.round(parsedSlotMins)
+          : initialService?.durationMinutes,
+        bufferMinutes: initialService?.bufferMinutes ?? 0,
+        minNoticeHours: initialService?.minNoticeHours ?? 24,
+        maxAdvanceDays: initialService?.maxAdvanceDays ?? 60,
+        availabilityStatus: initialService?.availabilityStatus || "Available",
+        availabilityDetail:
+          initialService?.availabilityDetail || "Booking active slots this quarter",
+        sessionFormat: initialService?.sessionFormat || "Remote / Async",
+        minNotice: initialService?.minNotice || "24 hours notice",
+        revisionsIncluded: revisionsIncluded.trim(),
+        deliverables,
+        availabilitySlots: serializeServiceTimeSlots(timeSlots),
+        isPublished: nextPublished,
+      });
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const visibleSlotCount = timeSlots.filter((slot) => slot.visible).length;
+
+  const navTabs: {
+    key: ServiceModalTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { key: "core", label: "Core Offering", icon: Briefcase },
+    {
+      key: "pricing",
+      label: "Pricing & Deliverables",
+      icon: Tag,
+      badge: deliverables.length,
+    },
+    {
+      key: "timeslots",
+      label: "Time Slot",
+      icon: Clock,
+      badge: visibleSlotCount,
+    },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm animate-fade-in">
+      <div className="relative w-full max-w-2xl rounded-3xl border border-[#203B35]/20 bg-[#FAF8F3] text-[#203B35] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+        {/* Top Header */}
+        <div className="flex shrink-0 items-center justify-between border-b border-[#203B35]/12 bg-[#FAF8F3] px-6 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#203B35] text-[#FAF8F3] shadow-sm">
+              <Briefcase className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#203B35] truncate">
+                  {initialService ? "Edit Creative Service" : "New Creative Service"}
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium border ${
+                    isPublished
+                      ? "bg-[#9DB5A5]/20 border-[#203B35]/15 text-[#203B35]"
+                      : "bg-[#EFECE2] border-[#203B35]/15 text-[#5D635F]"
+                  }`}
+                >
+                  {isPublished ? "Live on Profile" : "Private Draft"}
+                </span>
+              </div>
+              <p className="text-xs text-[#5D635F] truncate">
+                Package your offering, rates, and client deliverables for booking requests. Fields marked * are required.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-serif text-xl font-normal text-[#203B35]">
-              {initialService ? "Edit Creative Service" : "Create Creative Service"}
-            </h2>
-            <p className="text-xs text-[#5D635F]">
-              Define a bookable offering for clients and collaborators.
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close service modal"
+            className="rounded-full p-2 text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35] transition-colors shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#203B35] mb-1">
-              Service Title *
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Editorial Cover Series & Spot Plates"
-              className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                Category
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
+        {/* 3-Tab Pill Navigation Bar */}
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-[#203B35]/10 bg-[#EFECE2]/50 px-6 py-2.5 overflow-x-auto scrollbar-none">
+          {navTabs.map((tab, idx) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
+                  isActive
+                    ? "bg-[#203B35] text-[#FAF8F3] shadow-sm"
+                    : "text-[#5D635F] hover:bg-[#FAF8F3] hover:text-[#203B35]"
+                }`}
               >
-                {DISCIPLINE_OPTIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                Pricing Model
-              </label>
-              <select
-                value={pricingModel}
-                onChange={(e) =>
-                  setPricingModel(
-                    e.target.value as ProfileServiceItem["pricingModel"]
-                  )
-                }
-                className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-              >
-                <option value="Fixed price">Fixed price</option>
-                <option value="Starting at">Starting at</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                Price Amount (USD) *
-              </label>
-              <input
-                type="number"
-                required
-                min={10}
-                value={priceAmount}
-                onChange={(e) => setPriceAmount(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs text-[#203B35] font-mono focus:border-[#203B35] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                Estimated Turnaround
-              </label>
-              <input
-                type="text"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                placeholder="e.g. 1-2 weeks"
-                className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#203B35] mb-1">
-              Short Summary
-            </label>
-            <textarea
-              rows={2}
-              value={shortDesc}
-              onChange={(e) => setShortDesc(e.target.value)}
-              placeholder="What does this service include? (One or two concise sentences)"
-              className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-xl border border-[#203B35]/12 bg-[#EFECE2]/60 p-3">
-            <div>
-              <p className="text-xs font-semibold text-[#203B35]">
-                Publish Immediately
-              </p>
-              <p className="text-[11px] text-[#5D635F]">
-                Make this service visible on your public studio profile.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={isPublished}
-              onChange={(e) => setIsPublished(e.target.checked)}
-              className="h-4 w-4 rounded border-[#203B35]/30 text-[#203B35] focus:ring-0"
-            />
-          </div>
-
-          <div className="pt-2 flex items-center justify-between gap-2.5">
-            <div>
-              {initialService && onDelete && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDelete(initialService.id);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-[#ae361c] hover:bg-[#ae361c]/10 transition-colors"
+                <span
+                  className={`font-mono text-[10px] ${
+                    isActive ? "text-[#9DB5A5]" : "text-[#5D635F]/70"
+                  }`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete</span>
-                </button>
-              )}
+                  0{idx + 1}
+                </span>
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+                {typeof tab.badge === "number" && tab.badge > 0 && (
+                  <span
+                    className={`ml-0.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none ${
+                      isActive
+                        ? "bg-white/20 text-white"
+                        : "bg-[#203B35]/10 text-[#203B35]"
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Error Banner */}
+        {errorNotice && (
+          <div className="mx-6 mt-4 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
+            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>{errorNotice}</span>
+          </div>
+        )}
+
+        {/* Scrollable Form Body */}
+        <form
+          id="create-service-modal-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveService();
+          }}
+          className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+        >
+          {/* TAB 1: CORE OFFERING */}
+          {activeTab === "core" && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                    Service Title <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    aria-required="true"
+                    maxLength={120}
+                    value={title}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      clearFieldError("title");
+                    }}
+                    placeholder="e.g. Editorial Cover Series & Spot Plates"
+                    className={`w-full rounded-xl border bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none ${
+                      fieldErrors.title
+                        ? "border-[#ae361c] focus:border-[#ae361c]"
+                        : "border-[#203B35]/20 focus:border-[#203B35]"
+                    }`}
+                  />
+                  {fieldErrors.title && (
+                    <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.title}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                    Discipline / Category <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <select
+                    required
+                    aria-required="true"
+                    value={category}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      clearFieldError("category");
+                    }}
+                    className={`w-full rounded-xl border bg-[#FAF8F3] px-3 py-2.5 text-xs focus:outline-none ${
+                      category ? "text-[#203B35]" : "text-[#5D635F]"
+                    } ${
+                      fieldErrors.category
+                        ? "border-[#ae361c] focus:border-[#ae361c]"
+                        : "border-[#203B35]/20 focus:border-[#203B35]"
+                    }`}
+                  >
+                    <option value="" disabled>
+                      Select discipline...
+                    </option>
+                    {categoryOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.category && (
+                    <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.category}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Cover Artwork Picker & Preview */}
+              <div className="rounded-2xl border border-[#203B35]/12 bg-[#EFECE2]/45 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#203B35]">
+                      Cover Artwork <span className="font-normal text-[#5D635F]">(optional)</span>
+                    </label>
+                    <p className="text-[11px] text-[#5D635F]">
+                      Pick a studio preset, upload artwork, or paste a cover image URL.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {coverUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverUrl("");
+                          setCoverAlt("");
+                          setCoverBroken(false);
+                        }}
+                        className="rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-2.5 py-1.5 text-[11px] font-medium text-[#5D635F] hover:text-[#ae361c] transition-colors"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-[11px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
+                      <Upload className="h-3 w-3" />
+                      <span>{isUploadingCover ? "Uploading..." : "Upload Image"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isUploadingCover}
+                        onChange={handleCoverUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3.5 items-start">
+                  <div className="relative aspect-[16/10] w-full sm:w-44 shrink-0 overflow-hidden rounded-xl border border-dashed border-[#203B35]/20 bg-[#EFECE2]">
+                    {coverUrl && !coverBroken ? (
+                      <img
+                        src={coverUrl}
+                        alt={coverAlt || title || "Service cover preview"}
+                        onError={() => setCoverBroken(true)}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-3 text-center text-[#5D635F]">
+                        <ImageIcon className="h-5 w-5 text-[#203B35]/50" />
+                        <span className="font-mono text-[10px]">No cover selected</span>
+                      </div>
+                    )}
+                    {category && (
+                      <span className="absolute top-2 left-2 rounded-full bg-[#FAF8F3]/95 px-2 py-0.5 text-[10px] font-medium text-[#203B35] border border-[#203B35]/10">
+                        {category}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 w-full space-y-2.5">
+                    <div>
+                      <p className="text-[11px] font-medium text-[#5D635F] mb-1.5">
+                        Studio Presets
+                      </p>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {SERVICE_COVER_PRESETS.map((preset) => {
+                          const isSelected = coverUrl === preset.url;
+                          return (
+                            <button
+                              key={preset.url}
+                              type="button"
+                              onClick={() => {
+                                setCoverUrl(preset.url);
+                                setCoverBroken(false);
+                                if (!coverAlt.trim()) setCoverAlt(`${preset.label} studio cover`);
+                              }}
+                              title={preset.label}
+                              className={`group relative aspect-[16/10] overflow-hidden rounded-lg border transition-all ${
+                                isSelected
+                                  ? "border-[#203B35] ring-2 ring-[#203B35]/30"
+                                  : "border-[#203B35]/15 hover:border-[#203B35]/40"
+                              }`}
+                            >
+                              <img
+                                src={preset.url}
+                                alt={preset.label}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="sr-only">{preset.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={coverUrl}
+                        onChange={(e) => {
+                          setCoverUrl(e.target.value);
+                          setCoverBroken(false);
+                          clearFieldError("coverUrl");
+                        }}
+                        placeholder="Paste image URL (https://...)"
+                        className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 font-mono text-[11px] text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        maxLength={240}
+                        value={coverAlt}
+                        onChange={(e) => setCoverAlt(e.target.value)}
+                        placeholder="Cover alt text for accessibility"
+                        className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-[11px] text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-[#203B35]">
+                    Short Summary <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <span className="font-mono text-[10px] text-[#5D635F]">
+                    {shortDesc.trim().length > 0 && shortDesc.trim().length < 10
+                      ? `${shortDesc.trim().length}/10 min chars`
+                      : `${shortDesc.length}/300`}
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  aria-required="true"
+                  maxLength={300}
+                  value={shortDesc}
+                  onChange={(e) => {
+                    setShortDesc(e.target.value);
+                    clearFieldError("shortDesc");
+                  }}
+                  placeholder="One or two concise sentences shown directly on your service card (min 10 chars)."
+                  className={`w-full rounded-xl border bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none leading-relaxed ${
+                    fieldErrors.shortDesc
+                      ? "border-[#ae361c] focus:border-[#ae361c]"
+                      : "border-[#203B35]/20 focus:border-[#203B35]"
+                  }`}
+                />
+                {fieldErrors.shortDesc && (
+                  <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.shortDesc}</p>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-[#203B35]">
+                    Full Scope &amp; Process <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <span className="font-mono text-[10px] text-[#5D635F]">
+                    {fullDescription.trim().length > 0 &&
+                    fullDescription.trim().length < 10
+                      ? `${fullDescription.trim().length}/10 min chars`
+                      : `${fullDescription.length}/4000`}
+                  </span>
+                </div>
+                <textarea
+                  rows={4}
+                  required
+                  aria-required="true"
+                  maxLength={4000}
+                  value={fullDescription}
+                  onChange={(e) => {
+                    setFullDescription(e.target.value);
+                    clearFieldError("fullDescription");
+                  }}
+                  placeholder="Describe creative stages, kickoff briefing, art direction depth, and ideal client fit (min 10 chars)..."
+                  className={`w-full rounded-xl border bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none leading-relaxed ${
+                    fieldErrors.fullDescription
+                      ? "border-[#ae361c] focus:border-[#ae361c]"
+                      : "border-[#203B35]/20 focus:border-[#203B35]"
+                  }`}
+                />
+                {fieldErrors.fullDescription && (
+                  <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.fullDescription}</p>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2.5">
+          )}
+
+          {/* TAB 2: PRICING & DELIVERABLES */}
+          {activeTab === "pricing" && (
+            <div className="space-y-4">
+              {/* Universal Charging Structure */}
+              <div className="rounded-2xl border border-[#203B35]/12 bg-[#EFECE2]/45 p-4 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#203B35] mb-1.5">
+                    Pricing Model <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          value: "Fixed price" as const,
+                          hint: "Exact rate upfront for the defined scope",
+                        },
+                        {
+                          value: "Starting at" as const,
+                          hint: "Base rate; final quote scales with scope",
+                        },
+                      ] as const
+                    ).map((option) => {
+                      const active = pricingModel === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => {
+                            setPricingModel(option.value);
+                            clearFieldError("pricingModel");
+                          }}
+                          className={`rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
+                            active
+                              ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3] shadow-sm"
+                              : fieldErrors.pricingModel
+                              ? "border-[#ae361c] bg-[#FAF8F3] text-[#203B35] hover:bg-[#EFECE2]"
+                              : "border-[#203B35]/15 bg-[#FAF8F3] text-[#203B35] hover:bg-[#EFECE2]"
+                          }`}
+                        >
+                          <div className="text-xs font-semibold">{option.value}</div>
+                          <div
+                            className={`text-[11px] mt-0.5 ${
+                              active ? "text-[#FAF8F3]/75" : "text-[#5D635F]"
+                            }`}
+                          >
+                            {option.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {fieldErrors.pricingModel && (
+                    <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.pricingModel}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                    How You Charge <span className="text-[#ae361c]">*</span>
+                  </label>
+                  <p className="text-[11px] text-[#5D635F] mb-2">
+                    Pick the unit that matches your practice — whether per project, piece, day, hour, or timed session.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SERVICE_CHARGE_UNITS.map((unit) => {
+                      const active = chargeUnit === unit.id;
+                      return (
+                        <button
+                          key={unit.id}
+                          type="button"
+                          onClick={() => handleSelectChargeUnit(unit.id)}
+                          title={unit.hint}
+                          className={`rounded-full px-3 py-1.5 text-xs font-medium border transition-all ${
+                            active
+                              ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3] shadow-sm"
+                              : fieldErrors.chargeUnit
+                              ? "border-[#ae361c] bg-[#FAF8F3] text-[#203B35] hover:bg-[#EFECE2]"
+                              : "border-[#203B35]/15 bg-[#FAF8F3] text-[#203B35] hover:bg-[#EFECE2]"
+                          }`}
+                        >
+                          {unit.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {fieldErrors.chargeUnit && (
+                    <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.chargeUnit}</p>
+                  )}
+                </div>
+
+                {/* Currency & Rate Amount */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-6">
+                    <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                      Currency <span className="text-[#ae361c]">*</span>
+                    </label>
+                    <div className="relative">
+                      <Globe className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#5D635F]" />
+                      <select
+                        required
+                        aria-required="true"
+                        value={
+                          isCustomCurrency
+                            ? "CUSTOM"
+                            : currencyMeta?.code || ""
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          clearFieldError("currency");
+                          if (val === "CUSTOM") {
+                            setIsCustomCurrency(true);
+                            setCurrency("");
+                          } else {
+                            setIsCustomCurrency(false);
+                            setCurrency(val);
+                          }
+                        }}
+                        className={`w-full rounded-xl border bg-[#FAF8F3] pl-8 pr-3 py-2.5 text-xs focus:outline-none ${
+                          currency || isCustomCurrency ? "text-[#203B35]" : "text-[#5D635F]"
+                        } ${
+                          fieldErrors.currency
+                            ? "border-[#ae361c] focus:border-[#ae361c]"
+                            : "border-[#203B35]/20 focus:border-[#203B35]"
+                        }`}
+                      >
+                        <option value="" disabled>
+                          Select currency...
+                        </option>
+                        {SERVICE_CURRENCY_CATALOG.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.code} ({c.symbol}) — {c.name}
+                          </option>
+                        ))}
+                        <option value="CUSTOM">Other ISO Code (Custom)...</option>
+                      </select>
+                    </div>
+                    {isCustomCurrency && (
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={currency}
+                        onChange={(e) => {
+                          setCurrency(
+                            e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase()
+                          );
+                          clearFieldError("currency");
+                        }}
+                        placeholder="ISO code e.g. AED, KRW, BRL"
+                        className="mt-2 w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 font-mono text-xs uppercase text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                      />
+                    )}
+                    {fieldErrors.currency && (
+                      <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.currency}</p>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-6">
+                    <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                      Rate Amount <span className="text-[#ae361c]">*</span>
+                    </label>
+                    <div
+                      className={`flex items-center overflow-hidden rounded-xl border bg-[#FAF8F3] ${
+                        fieldErrors.priceAmount
+                          ? "border-[#ae361c] focus-within:border-[#ae361c]"
+                          : "border-[#203B35]/20 focus-within:border-[#203B35]"
+                      }`}
+                    >
+                      <span className="shrink-0 border-r border-[#203B35]/10 bg-[#EFECE2]/70 px-3 py-2.5 font-mono text-xs font-semibold text-[#203B35]">
+                        {currencyMeta?.symbol || "--"}
+                      </span>
+                      <input
+                        type="number"
+                        required
+                        aria-required="true"
+                        min={0}
+                        max={10000000}
+                        step="any"
+                        value={priceAmount}
+                        onChange={(e) => {
+                          setPriceAmount(e.target.value);
+                          clearFieldError("priceAmount");
+                        }}
+                        placeholder="Enter amount"
+                        className="w-full bg-transparent px-3 py-2.5 font-mono text-xs text-[#203B35] placeholder:font-sans placeholder:text-[#5D635F]/60 focus:outline-none"
+                      />
+                      <span className="shrink-0 pr-3 font-mono text-[10.5px] text-[#5D635F]">
+                        {currencyMeta?.code || "---"}
+                      </span>
+                    </div>
+                    {fieldErrors.priceAmount && (
+                      <p className="mt-1 text-[11px] text-[#ae361c]">{fieldErrors.priceAmount}</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Turnaround / Billing Scope + Optional Timed Length */}
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                      Turnaround / Billing Scope <span className="text-[#ae361c]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      aria-required="true"
+                      maxLength={120}
+                      value={estimatedDuration}
+                      onChange={(e) => {
+                        setEstimatedDuration(e.target.value);
+                        clearFieldError("estimatedDuration");
+                      }}
+                      placeholder={
+                        activeUnitConfig?.placeholder ||
+                        "e.g. 1-2 weeks, Per finished artwork, Full studio day, or 60 min live session"
+                      }
+                      className={`w-full rounded-xl border bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none ${
+                        fieldErrors.estimatedDuration
+                          ? "border-[#ae361c] focus:border-[#ae361c]"
+                          : "border-[#203B35]/20 focus:border-[#203B35]"
+                      }`}
+                    />
+                    {fieldErrors.estimatedDuration && (
+                      <p className="mt-1 text-[11px] text-[#ae361c]">
+                        {fieldErrors.estimatedDuration}
+                      </p>
+                    )}
+                  </div>
+
+                  {activeUnitConfig?.supportsTimedSlot ? (
+                    <div className="rounded-xl border border-[#203B35]/12 bg-[#FAF8F3] p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#203B35]">
+                          <Clock className="h-3.5 w-3.5 text-[#4E9F76]" />
+                          Timed Session Length (minutes){" "}
+                          {includeTimedSlot && <span className="text-[#ae361c]">*</span>}
+                        </span>
+                        {chargeUnit !== "session" && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-[#5D635F] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={includeTimedSlot}
+                              onChange={(e) => {
+                                setIncludeTimedSlot(e.target.checked);
+                                clearFieldError("durationMinutes");
+                              }}
+                              className="h-3.5 w-3.5 rounded border-[#203B35]/30 text-[#203B35] focus:ring-0"
+                            />
+                            Specify slot length
+                          </label>
+                        )}
+                      </div>
+
+                      {includeTimedSlot && (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              min={5}
+                              max={1440}
+                              value={durationMinutes}
+                              onChange={(e) => {
+                                setDurationMinutes(e.target.value);
+                                clearFieldError("durationMinutes");
+                              }}
+                              placeholder="Mins"
+                              className={`w-24 rounded-xl border bg-[#FAF8F3] px-3 py-1.5 font-mono text-xs text-[#203B35] focus:outline-none ${
+                                fieldErrors.durationMinutes
+                                  ? "border-[#ae361c] focus:border-[#ae361c]"
+                                  : "border-[#203B35]/20 focus:border-[#203B35]"
+                              }`}
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              {[30, 45, 60, 90, 120].map((mins) => (
+                                <button
+                                  key={mins}
+                                  type="button"
+                                  onClick={() => {
+                                    setDurationMinutes(String(mins));
+                                    clearFieldError("durationMinutes");
+                                  }}
+                                  className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] border transition-colors ${
+                                    durationMinutes === String(mins)
+                                      ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3]"
+                                      : "border-[#203B35]/15 bg-[#EFECE2]/60 text-[#203B35] hover:bg-[#EFECE2]"
+                                  }`}
+                                >
+                                  {mins}m
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {fieldErrors.durationMinutes && (
+                            <p className="text-[11px] text-[#ae361c]">
+                              {fieldErrors.durationMinutes}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Live Client-Facing Rate Summary */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#203B35]/12 bg-[#FAF8F3] px-3.5 py-2.5">
+                  <span className="text-[11px] text-[#5D635F]">
+                    Displayed to clients as
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-[#203B35]">
+                    {pricingModel === "Starting at" ? "From " : ""}
+                    {currencyMeta ? `${currencyMeta.symbol}${formattedRatePreview} ${currencyMeta.code}` : "Select currency & rate"}
+                    {estimatedDuration.trim()
+                      ? ` · ${estimatedDuration.trim()}`
+                      : activeUnitConfig
+                      ? ` · ${activeUnitConfig.label}`
+                      : ""}
+                  </span>
+                </div>
+              </div>
+
+              {/* Revisions Included */}
+              <div>
+                <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                  Revisions Included <span className="text-[#ae361c]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  aria-required="true"
+                  maxLength={120}
+                  value={revisionsIncluded}
+                  onChange={(e) => {
+                    setRevisionsIncluded(e.target.value);
+                    clearFieldError("revisionsIncluded");
+                  }}
+                  placeholder="e.g. 2 structured review rounds"
+                  className={`w-full rounded-xl border bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none ${
+                    fieldErrors.revisionsIncluded
+                      ? "border-[#ae361c] focus:border-[#ae361c]"
+                      : "border-[#203B35]/20 focus:border-[#203B35]"
+                  }`}
+                />
+                {fieldErrors.revisionsIncluded && (
+                  <p className="mt-1 text-[11px] text-[#ae361c]">
+                    {fieldErrors.revisionsIncluded}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {REVISION_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setRevisionsIncluded(preset);
+                        clearFieldError("revisionsIncluded");
+                      }}
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] border transition-colors ${
+                        revisionsIncluded === preset
+                          ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3]"
+                          : "border-[#203B35]/15 bg-[#EFECE2]/70 text-[#5D635F] hover:text-[#203B35]"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Deliverables Checklist */}
+              <div
+                className={`rounded-2xl border bg-[#EFECE2]/45 p-4 space-y-3 ${
+                  fieldErrors.deliverables ? "border-[#ae361c]" : "border-[#203B35]/12"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#203B35]">
+                      Deliverables Checklist <span className="text-[#ae361c]">*</span>
+                    </label>
+                    <p className="text-[11px] text-[#5D635F]">
+                      Add at least one deliverable for clients to select when submitting a booking request.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#5D635F]">
+                    {deliverables.length}/25
+                  </span>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={deliverableInput}
+                    onChange={(e) => setDeliverableInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addDeliverable();
+                      }
+                    }}
+                    placeholder="Add deliverable (e.g. Vector logo kit & brand guidelines)..."
+                    className="flex-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addDeliverable()}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#203B35] px-4 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                {deliverables.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {deliverables.map((item, idx) => (
+                      <span
+                        key={`${item}-${idx}`}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] pl-3 pr-2 py-1 text-xs text-[#203B35]"
+                      >
+                        <Check className="h-3 w-3 text-[#4E9F76] shrink-0" />
+                        <span>{item}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeDeliverable(idx)}
+                          aria-label={`Remove ${item}`}
+                          className="rounded-full p-0.5 text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#ae361c] transition-colors"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {fieldErrors.deliverables && (
+                  <p className="text-[11px] text-[#ae361c]">{fieldErrors.deliverables}</p>
+                )}
+              </div>
+
+              {/* Public Visibility Toggle Card */}
+              <label className="flex items-center justify-between gap-4 rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]/65 p-4 cursor-pointer">
+                <div>
+                  <p className="text-xs font-semibold text-[#203B35]">
+                    Publish to Public Studio Profile
+                  </p>
+                  <p className="text-[11px] text-[#5D635F]">
+                    Visible under Profile → Services for clients to view and request bookings. Turn off to keep as a private draft.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#203B35]/30 text-[#203B35] focus:ring-0 shrink-0"
+                />
+              </label>
+            </div>
+          )}
+
+          {/* TAB 3: TIME SLOT */}
+          {activeTab === "timeslots" && (
+            <div className="space-y-4">
+              {/* Guidance Banner */}
+              <div className="rounded-2xl border border-[#203B35]/12 bg-[#EFECE2]/55 p-4 flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-xs font-semibold text-[#203B35]">
+                    Configure Booking Time Slots &amp; Visibility <span className="text-[#ae361c]">*</span>
+                  </h3>
+                  <p className="text-[11px] leading-relaxed text-[#5D635F]">
+                    Select preset studio windows or create custom time slots. Toggle visibility on each slot below to decide exactly which windows appear in <span className="font-medium text-[#203B35]">&ldquo;2. Preferred Time Slot / Window&rdquo;</span> when clients book.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#203B35]">
+                  {visibleSlotCount} visible
+                </span>
+              </div>
+
+              {/* Studio Preset Picker */}
+              <div className="rounded-2xl border border-[#203B35]/12 bg-[#EFECE2]/45 p-4 space-y-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#203B35]">
+                    Select Existing Studio Time Slots
+                  </label>
+                  <p className="text-[11px] text-[#5D635F]">
+                    Click any preset window to include or remove it from this service.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {PRESET_BOOKING_TIME_SLOTS.map((preset) => {
+                    const selectedEntry = timeSlots.find((s) => s.id === preset.id);
+                    const isAdded = Boolean(selectedEntry);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => togglePresetSlot(preset)}
+                        className={`rounded-2xl border p-3 text-left transition-all ${
+                          isAdded
+                            ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3] shadow-sm"
+                            : "border-[#203B35]/15 bg-[#FAF8F3] text-[#203B35] hover:bg-[#EFECE2]"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider mb-1 ${
+                                isAdded
+                                  ? "bg-white/15 text-[#FAF8F3]"
+                                  : "bg-[#EFECE2] text-[#5D635F]"
+                              }`}
+                            >
+                              {preset.formatTag}
+                            </span>
+                            <div className="text-xs font-semibold truncate">
+                              {preset.title}
+                            </div>
+                            <div
+                              className={`text-[11px] font-mono mt-0.5 ${
+                                isAdded ? "text-[#9DB5A5]" : "text-[#5D635F]"
+                              }`}
+                            >
+                              {preset.timeRange}
+                            </div>
+                          </div>
+                          <div
+                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                              isAdded
+                                ? "border-[#9DB5A5] bg-[#9DB5A5] text-[#203B35]"
+                                : "border-[#203B35]/25 bg-[#FAF8F3]"
+                            }`}
+                          >
+                            {isAdded && <Check className="h-3 w-3" />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Time Slot Builder */}
+              <div className="rounded-2xl border border-[#203B35]/12 bg-[#EFECE2]/45 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#203B35]">
+                      Create Custom Time Slot
+                    </label>
+                    <p className="text-[11px] text-[#5D635F]">
+                      Define your own scheduled call hours or flexible async window.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-full border border-[#203B35]/15 bg-[#FAF8F3] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomSlotMode("timed");
+                        clearFieldError("customSlotTime");
+                      }}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                        customSlotMode === "timed"
+                          ? "bg-[#203B35] text-[#FAF8F3]"
+                          : "text-[#5D635F] hover:text-[#203B35]"
+                      }`}
+                    >
+                      Timed Hours
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomSlotMode("async");
+                        clearFieldError("customSlotTime");
+                      }}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                        customSlotMode === "async"
+                          ? "bg-[#203B35] text-[#FAF8F3]"
+                          : "text-[#5D635F] hover:text-[#203B35]"
+                      }`}
+                    >
+                      Flexible Async
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
+                      Slot Title <span className="text-[#ae361c]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={customSlotTitle}
+                      onChange={(e) => {
+                        setCustomSlotTitle(e.target.value);
+                        clearFieldError("customSlotTitle");
+                      }}
+                      placeholder="e.g. Evening Art Direction Review"
+                      className={`w-full rounded-xl border bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:outline-none ${
+                        fieldErrors.customSlotTitle
+                          ? "border-[#ae361c] focus:border-[#ae361c]"
+                          : "border-[#203B35]/20 focus:border-[#203B35]"
+                      }`}
+                    />
+                    {fieldErrors.customSlotTitle && (
+                      <p className="mt-1 text-[11px] text-[#ae361c]">
+                        {fieldErrors.customSlotTitle}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
+                      Session Label / Format Tag
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={customSlotFormatTag}
+                      onChange={(e) => setCustomSlotFormatTag(e.target.value)}
+                      placeholder={
+                        customSlotMode === "async"
+                          ? "e.g. Async Studio"
+                          : "e.g. Live Studio Call"
+                      }
+                      className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {customSlotMode === "timed" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
+                        Start Time <span className="text-[#ae361c]">*</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={customStartTime}
+                        onChange={(e) => {
+                          setCustomStartTime(e.target.value);
+                          clearFieldError("customSlotTime");
+                        }}
+                        className={`w-full rounded-xl border bg-[#FAF8F3] px-3 py-2 font-mono text-xs text-[#203B35] focus:outline-none ${
+                          fieldErrors.customSlotTime
+                            ? "border-[#ae361c] focus:border-[#ae361c]"
+                            : "border-[#203B35]/20 focus:border-[#203B35]"
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
+                        End Time <span className="text-[#ae361c]">*</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={customEndTime}
+                        onChange={(e) => {
+                          setCustomEndTime(e.target.value);
+                          clearFieldError("customSlotTime");
+                        }}
+                        className={`w-full rounded-xl border bg-[#FAF8F3] px-3 py-2 font-mono text-xs text-[#203B35] focus:outline-none ${
+                          fieldErrors.customSlotTime
+                            ? "border-[#ae361c] focus:border-[#ae361c]"
+                            : "border-[#203B35]/20 focus:border-[#203B35]"
+                        }`}
+                      />
+                    </div>
+                    {fieldErrors.customSlotTime && (
+                      <p className="col-span-2 text-[11px] text-[#ae361c]">
+                        {fieldErrors.customSlotTime}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={customSlotDescription}
+                    onChange={(e) => setCustomSlotDescription(e.target.value)}
+                    placeholder="Optional note shown inside the booking card (e.g. Portfolio critique & palette sign-off)..."
+                    className="flex-1 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-2 text-xs text-[#203B35] placeholder:text-[#5D635F]/60 focus:border-[#203B35] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addCustomTimeSlot}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#203B35] px-4 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Custom Slot</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Configured Time Slots & Visibility Control */}
+              <div
+                className={`rounded-2xl border bg-[#FAF8F3] p-4 space-y-3 ${
+                  fieldErrors.timeSlots ? "border-[#ae361c]" : "border-[#203B35]/15"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-[#203B35]">
+                      Booking Form Visibility (&ldquo;2. Preferred Time Slot / Window&rdquo;)
+                    </h4>
+                    <p className="text-[11px] text-[#5D635F]">
+                      Only slots marked <span className="font-medium text-[#203B35]">Visible in Booking</span> appear to clients.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[10.5px] text-[#5D635F]">
+                    {timeSlots.length}/30 configured
+                  </span>
+                </div>
+
+                {timeSlots.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#203B35]/20 bg-[#EFECE2]/40 px-4 py-5 text-center text-xs text-[#5D635F]">
+                    No time slots configured yet. Select one or more studio presets above, or add your own custom time slot.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {timeSlots.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                          slot.visible
+                            ? "border-[#203B35]/20 bg-[#9DB5A5]/10"
+                            : "border-[#203B35]/10 bg-[#EFECE2]/40 opacity-75"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-[#203B35]">
+                              {slot.title}
+                            </span>
+                            <span className="rounded-full border border-[#203B35]/10 bg-[#FAF8F3] px-2 py-0.5 font-mono text-[9.5px] uppercase text-[#5D635F]">
+                              {slot.formatTag}
+                            </span>
+                            <span className="rounded-full bg-[#EFECE2] px-2 py-0.5 font-mono text-[9.5px] text-[#5D635F]">
+                              {slot.isPreset ? "Preset" : "Custom"}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] font-medium text-[#203B35]">
+                            {slot.timeRange}
+                          </div>
+                          {slot.description && (
+                            <p className="mt-0.5 text-[11px] text-[#5D635F] line-clamp-1">
+                              {slot.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleSlotVisibility(slot.id)}
+                            aria-pressed={slot.visible}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors ${
+                              slot.visible
+                                ? "border-[#203B35] bg-[#203B35] text-[#FAF8F3]"
+                                : "border-[#203B35]/20 bg-[#FAF8F3] text-[#5D635F] hover:text-[#203B35]"
+                            }`}
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>
+                              {slot.visible ? "Visible in Booking" : "Hidden"}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => removeTimeSlot(slot.id)}
+                            aria-label={`Remove ${slot.title}`}
+                            className="rounded-full p-1.5 text-[#5D635F] hover:bg-[#ae361c]/10 hover:text-[#ae361c] transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {fieldErrors.timeSlots && (
+                  <p className="text-[11px] text-[#ae361c]">
+                    {fieldErrors.timeSlots}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </form>
+
+        {/* Footer Action Bar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[#203B35]/12 bg-[#FAF8F3] px-6 py-4">
+          <div className="flex items-center gap-2">
+            {initialService && onDelete && (
               <button
                 type="button"
-                onClick={onClose}
-                className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2]"
+                disabled={isSubmitting}
+                onClick={() => {
+                  onDelete(initialService.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-[#ae361c] hover:bg-[#ae361c]/10 disabled:opacity-50 transition-colors"
               >
-                Cancel
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
               </button>
+            )}
+            {(activeTab === "pricing" || activeTab === "timeslots") && (
               <button
-                type="submit"
-                className="rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
+                type="button"
+                onClick={() => {
+                  setErrorNotice(null);
+                  setActiveTab(activeTab === "timeslots" ? "pricing" : "core");
+                }}
+                className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
               >
-                {initialService ? "Save Changes" : "Create Service"}
+                Back
               </button>
-            </div>
+            )}
           </div>
-        </form>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full px-4 py-2 text-xs font-medium text-[#5D635F] hover:bg-[#EFECE2] transition-colors"
+            >
+              Cancel
+            </button>
+
+            {(activeTab === "core" || activeTab === "pricing") && (
+              <button
+                type="button"
+                onClick={handleNextStep}
+                className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-4 py-2 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors"
+              >
+                Next Step
+              </button>
+            )}
+
+            {!initialService && isPublished && (
+              <button
+                type="button"
+                disabled={isSubmitting || isUploadingCover}
+                onClick={() => void saveService(false)}
+                className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-4 py-2 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] disabled:opacity-50 transition-colors"
+              >
+                Save Draft
+              </button>
+            )}
+
+            <button
+              type="submit"
+              form="create-service-modal-form"
+              disabled={isSubmitting || isUploadingCover}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <Check className="h-3.5 w-3.5 text-[#9DB5A5]" />
+              <span>
+                {isSubmitting
+                  ? "Saving..."
+                  : initialService
+                  ? "Save Changes"
+                  : isPublished
+                  ? "Publish Service"
+                  : "Save Draft"}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
-
 /* ========================================================================= */
 /* 4. START IDEA MODAL                                                       */
 /* ========================================================================= */
@@ -2910,19 +4552,6 @@ export function BookingDetailModal({
                       Decline
                     </button>
 
-                    {onOpenAlternative && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onOpenAlternative(booking, "creator");
-                          onClose();
-                        }}
-                        className="rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3.5 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
-                      >
-                        Alternative Time
-                      </button>
-                    )}
-
                     {onSelectToProceed && (
                       <button
                         type="button"
@@ -2963,19 +4592,6 @@ export function BookingDetailModal({
                         className="rounded-full border border-[#203B35]/25 bg-[#FAF8F3] px-3.5 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
                       >
                         Release Selection
-                      </button>
-                    )}
-
-                    {onOpenAlternative && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onOpenAlternative(booking, "creator");
-                          onClose();
-                        }}
-                        className="rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-3.5 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2]"
-                      >
-                        Alternative Time
                       </button>
                     )}
                   </>

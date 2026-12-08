@@ -113,6 +113,7 @@ export function ServiceDetailModal({
       {/* View Mode Switching: Details View vs Multi-step Client Booking Request Flow */}
       {viewMode === "booking" ? (
         <ClientBookingRequestFlow
+          key={service.id}
           service={service}
           providerName={providerName}
           providerUsername={providerUsername}
@@ -139,13 +140,29 @@ export function ServiceDetailModal({
 
             {/* Cover Preview & Badges */}
             <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-[#203B35]/15 bg-[#EFECE2]">
-              <Image
-                src={service.coverUrl}
-                alt={service.coverAlt}
-                fill
-                sizes="(max-width: 768px) 95vw, 720px"
-                className="object-cover"
-              />
+              {service.coverUrl ? (
+                <Image
+                  src={service.coverUrl}
+                  alt={service.coverAlt || service.title}
+                  fill
+                  unoptimized={service.coverUrl.startsWith("data:") || service.coverUrl.startsWith("blob:") || service.coverUrl.startsWith("/api/")}
+                  sizes="(max-width: 768px) 95vw, 720px"
+                  className="object-cover"
+                />
+              ) : (
+                <div
+                  className="flex h-full w-full items-end p-5"
+                  style={{
+                    background:
+                      "radial-gradient(circle at 80% 22%, rgba(200,189,224,0.34) 0%, transparent 45%), radial-gradient(circle at 18% 80%, rgba(157,181,165,0.34) 0%, transparent 48%), linear-gradient(135deg, #203B35 0%, #2D4A43 60%, #415852 100%)",
+                  }}
+                >
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#F6F3EB]/85">
+                    <CelestialSpark className="h-3.5 w-3.5 text-[#9DB5A5]" />
+                    <span>{service.category}</span>
+                  </span>
+                </div>
+              )}
               <span
                 className={`absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border bg-[#FAF8F3]/95 backdrop-blur-sm px-3 py-1 text-[11.5px] font-medium ${availability.pillClass}`}
               >
@@ -167,7 +184,7 @@ export function ServiceDetailModal({
 
               <div className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] p-3.5">
                 <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-[#5D635F]">
-                  Estimated Duration
+                  Scope / Turnaround
                 </p>
                 <p className="mt-1.5 inline-flex items-center gap-1.5 text-[14px] font-medium text-[#203B35]">
                   <Clock className="h-4 w-4 text-[#9DB5A5]" />

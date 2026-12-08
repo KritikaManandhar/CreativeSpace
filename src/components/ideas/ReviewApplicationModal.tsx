@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   XCircle,
   AlertCircle,
-  Send,
   ExternalLink,
   Sparkles,
   ArrowRight,
@@ -81,13 +80,9 @@ export function ReviewApplicationModal({
   isOpen,
   onClose,
   onDecisionSuccess,
-  onCounterSuccess,
   onOpenChat,
 }: ReviewApplicationModalProps) {
   const [mounted, setMounted] = useState(false);
-  const [isCounterOpen, setIsCounterOpen] = useState(false);
-  const [counterAmount, setCounterAmount] = useState<number | "">("");
-  const [counterExplanation, setCounterExplanation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,9 +92,6 @@ export function ReviewApplicationModal({
 
   useEffect(() => {
     if (isOpen) {
-      setIsCounterOpen(false);
-      setCounterAmount("");
-      setCounterExplanation("");
       setError(null);
     }
   }, [isOpen]);
@@ -129,45 +121,6 @@ export function ReviewApplicationModal({
       onClose();
     } catch (err: any) {
       setError(err.message || "An unexpected error occurred");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSendCounteroffer = async () => {
-    if (!counterAmount || Number(counterAmount) <= 0) {
-      setError("Please specify a valid counteroffer amount in NPR");
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-
-    try {
-      const res = await fetch(
-        `/api/ideas/${application.ideaId}/applications/${application.id}/negotiate`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amount: Number(counterAmount),
-            explanation: counterExplanation.trim() || undefined,
-          }),
-        }
-      );
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || "Failed to submit counteroffer");
-      }
-
-      if (onCounterSuccess) {
-        onCounterSuccess(application.id, json.data);
-      }
-      setIsCounterOpen(false);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || "Failed to submit counteroffer");
     } finally {
       setSubmitting(false);
     }
@@ -389,83 +342,11 @@ export function ReviewApplicationModal({
               </div>
             )}
 
-            {/* Make Counteroffer Drawer */}
-            {isCounterOpen && (
-              <div className="rounded-xl border border-[#203B35]/20 bg-white p-4 space-y-3 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#203B35]">
-                    Propose Counteroffer
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() => setIsCounterOpen(false)}
-                    className="text-[#5D635F] hover:text-[#203B35] text-xs"
-                  >
-                    Cancel
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
-                      Counter Amount (NPR)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={counterAmount}
-                      onChange={(e) =>
-                        setCounterAmount(
-                          e.target.value === "" ? "" : Number(e.target.value)
-                        )
-                      }
-                      placeholder="e.g. 12000"
-                      className="w-full sm:w-48 rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs text-[#203B35] focus:outline-none focus:border-[#203B35]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#203B35] mb-1">
-                      Explanation / Note
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={counterExplanation}
-                      onChange={(e) => setCounterExplanation(e.target.value)}
-                      placeholder="Explain your budget or scope adjustment..."
-                      className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs text-[#203B35] focus:outline-none focus:border-[#203B35]"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSendCounteroffer}
-                    disabled={submitting}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors disabled:opacity-50"
-                  >
-                    <Send className="h-3 w-3" />
-                    <span>Send Counteroffer</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
         {/* Modal Footer Controls */}
-        <div className="flex flex-wrap items-center justify-between border-t border-[#203B35]/10 px-6 py-4 bg-[#FAF8F3] shrink-0 gap-3">
-          <div>
-            {isPending && !isCounterOpen && (
-              <button
-                type="button"
-                onClick={() => setIsCounterOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors"
-              >
-                <span>Make Counteroffer</span>
-              </button>
-            )}
-          </div>
-
+        <div className="flex flex-wrap items-center justify-end border-t border-[#203B35]/10 px-6 py-4 bg-[#FAF8F3] shrink-0 gap-3">
           <div className="flex items-center gap-2.5">
             {isPending ? (
               <>

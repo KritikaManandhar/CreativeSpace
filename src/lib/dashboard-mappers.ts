@@ -296,7 +296,7 @@ export function mapApiServiceToProfileService(svc: any): ProfileServiceItem {
     category: svc.category || "General",
     shortDescription: svc.shortDescription || svc.description || "",
     fullDescription: svc.fullDescription || svc.description || "",
-    coverUrl: svc.coverUrl || "/images/landing/artwork-illustration.jpg",
+    coverUrl: svc.coverUrl || "",
     coverAlt: svc.coverAlt || svc.title,
     pricingModel:
       svc.pricingModel === "Starting at" ? "Starting at" : "Fixed price",
@@ -310,5 +310,16 @@ export function mapApiServiceToProfileService(svc: any): ProfileServiceItem {
     revisionsIncluded: svc.revisionsIncluded || "2 revisions included",
     deliverables: Array.isArray(svc.deliverables) ? svc.deliverables : [],
     isPublished: Boolean(svc.isPublished ?? svc.isActive ?? true),
+    durationMinutes:
+      typeof svc.durationMinutes === "number" ? svc.durationMinutes : undefined,
+    bufferMinutes:
+      typeof svc.bufferMinutes === "number" ? svc.bufferMinutes : undefined,
+    minNoticeHours:
+      typeof svc.minNoticeHours === "number" ? svc.minNoticeHours : undefined,
+    maxAdvanceDays:
+      typeof svc.maxAdvanceDays === "number" ? svc.maxAdvanceDays : undefined,
+    availabilitySlots: Array.isArray(svc.availabilitySlots)
+      ? svc.availabilitySlots
+      : [],
   };
 }

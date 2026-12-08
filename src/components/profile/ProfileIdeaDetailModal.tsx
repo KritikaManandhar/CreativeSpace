@@ -25,6 +25,7 @@ import {
   type ProfileDisplayIdeaRole,
 } from "./ProfileIdeaCard";
 import { resolveSafeCardMediaUrl } from "./ProfileProjectCard";
+import { consolidateIdeaRoles } from "@/lib/idea-roles";
 
 interface ProfileIdeaDetailModalProps {
   idea: ProfileDisplayIdea | null;
@@ -118,6 +119,7 @@ export function ProfileIdeaDetailModal({
   }, [onClose, applyModalOpen]);
 
   if (!mounted || !idea) return null;
+  const displayRoles = consolidateIdeaRoles(idea.roles);
 
   const isOwner =
     perspective !== "visitor" &&
@@ -133,7 +135,7 @@ export function ProfileIdeaDetailModal({
   const acceptedCollaboratorsCount =
     idea.activeParticipantsCount ?? (idea.participants?.length ?? 0);
 
-  const openRoles = idea.roles.filter((r) => {
+  const openRoles = displayRoles.filter((r) => {
     if (r.isOpen !== undefined) return r.isOpen;
     const accepted = r.acceptedCount ?? 0;
     return accepted < r.quantityNeeded;
@@ -152,7 +154,7 @@ export function ProfileIdeaDetailModal({
     if (targetRole) {
       setSelectedRoleForApply(targetRole);
     } else {
-      setSelectedRoleForApply(openRoles[0] || idea.roles[0] || null);
+      setSelectedRoleForApply(openRoles[0] || displayRoles[0] || null);
     }
     setApplyModalOpen(true);
   };
@@ -273,8 +275,8 @@ export function ProfileIdeaDetailModal({
                   <div className="space-y-4 pt-4 border-t border-[#203B35]/10">
                     <div className="flex items-center justify-between">
                       <h3 className="font-serif text-base font-semibold text-[#203B35]">
-                        Collaboration Roles ({idea.roles.length}{" "}
-                        {idea.roles.length === 1 ? "Role" : "Roles"})
+                        Collaboration Roles ({displayRoles.length}{" "}
+                        {displayRoles.length === 1 ? "Role" : "Roles"})
                       </h3>
                       <span className="font-mono text-xs text-[#5D635F]">
                         {openRolesCount === 0
@@ -284,7 +286,7 @@ export function ProfileIdeaDetailModal({
                     </div>
 
                     <div className="space-y-3.5">
-                      {idea.roles.map((r) => {
+                      {displayRoles.map((r) => {
                         const accepted = r.acceptedCount ?? 0;
                         const isRoleOpen =
                           r.isOpen !== undefined ? r.isOpen : accepted < r.quantityNeeded;
@@ -492,13 +494,13 @@ export function ProfileIdeaDetailModal({
                   <div className="space-y-4 pt-4 border-t border-[#203B35]/10">
                     <div className="flex items-center justify-between">
                       <h3 className="font-serif text-base font-semibold text-[#203B35]">
-                        Looking for Collaborators ({idea.roles.length}{" "}
-                        {idea.roles.length === 1 ? "Role" : "Roles"})
+                        Looking for Collaborators ({displayRoles.length}{" "}
+                        {displayRoles.length === 1 ? "Role" : "Roles"})
                       </h3>
                     </div>
 
                     <div className="space-y-4">
-                      {idea.roles.map((r) => (
+                      {displayRoles.map((r) => (
                         <div
                           key={r.id}
                           className="rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB] p-4 sm:p-5 space-y-3.5"
@@ -636,7 +638,7 @@ export function ProfileIdeaDetailModal({
                         Proposed Compensation
                       </span>
                       <p className="font-serif text-[1.25rem] text-[#203B35]">
-                        {formatIdeaOverallCompensation(idea.roles, idea.compensationSummary)}
+                        {formatIdeaOverallCompensation(displayRoles, idea.compensationSummary)}
                       </p>
                       <p className="text-[11px] text-[#5D635F]">
                         Settled externally upon mutual agreement.
@@ -756,7 +758,7 @@ export function ProfileIdeaDetailModal({
           ideaId={idea.id}
           ideaTitle={idea.title}
           role={selectedRoleForApply}
-          roles={openRoles.length > 0 ? openRoles : idea.roles}
+          roles={openRoles.length > 0 ? openRoles : displayRoles}
           initialRoleId={selectedRoleForApply?.id}
           onClose={() => setApplyModalOpen(false)}
           onSuccess={handleApplySuccess}

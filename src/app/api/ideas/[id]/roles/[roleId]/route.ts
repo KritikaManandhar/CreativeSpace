@@ -34,13 +34,22 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       return apiError("FORBIDDEN", "Only the idea owner can modify roles", 403);
     }
 
+    const existingRole = await prisma.ideaRole.findUnique({
+      where: { id: roleId },
+      select: { id: true, ideaId: true },
+    });
+
+    if (!existingRole || existingRole.ideaId !== id) {
+      return apiError("NOT_FOUND", "Role not found on this idea", 404);
+    }
+
     const body = await req.json();
     const validated = CreateIdeaRoleInputSchema.partial().parse(body);
 
     const updatedRole = await prisma.ideaRole.update({
       where: { id: roleId },
       data: {
-        title: validated.title,
+        title: validated.title?.trim(),
         description: validated.description !== undefined ? validated.description : undefined,
         responsibilities: validated.responsibilities !== undefined ? validated.responsibilities : undefined,
         skills: validated.skills,
@@ -88,6 +97,15 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       return apiError("FORBIDDEN", "Only the idea owner can remove roles", 403);
     }
 
+    const role = await prisma.ideaRole.findUnique({
+      where: { id: roleId },
+      select: { id: true, ideaId: true, title: true },
+    });
+
+    if (!role || role.ideaId !== id) {
+      return apiError("NOT_FOUND", "Role not found on this idea", 404);
+    }
+
     // Check if role has active participants
     const activeParticipants = await prisma.ideaParticipant.count({
       where: { roleId, status: IdeaParticipantStatus.Active },
@@ -101,18 +119,13 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const role = await prisma.ideaRole.findUnique({
-      where: { id: roleId },
-      select: { title: true },
-    });
-
     await prisma.ideaRole.delete({
       where: { id: roleId },
     });
 
     await logIdeaActivity(id, user.id, IdeaActivityAction.RoleRemoved, {
       roleId,
-      title: role?.title,
+      title: role.title,
     });
 
     return apiSuccess({ deleted: true });

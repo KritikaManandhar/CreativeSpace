@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
 import {
+  AlertCircle,
   Briefcase,
   Calendar,
   CheckCircle2,
@@ -88,6 +89,7 @@ interface ToastMessage {
   id: string;
   title: string;
   description?: string;
+  variant?: "success" | "error";
 }
 
 export function DashboardClient({ currentUser }: DashboardClientProps) {
@@ -136,9 +138,9 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast = useCallback((title: string, description?: string) => {
+  const showToast = useCallback((title: string, description?: string, variant: "success" | "error" = "success") => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, title, description }]);
+    setToasts((prev) => [...prev, { id, title, description, variant }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
@@ -528,6 +530,13 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     if (isAuthenticated) {
       try {
         const isExisting = Boolean(srv.id && isUuid(srv.id) && services.some((s) => s.id === srv.id));
+        const rawDesc = (srv.fullDescription || srv.shortDescription || "").trim();
+        const resolvedDescription =
+          rawDesc.length >= 10
+            ? rawDesc
+            : rawDesc
+            ? `${rawDesc} — creative studio service package.`
+            : "Comprehensive creative service package tailored to client briefs.";
         const res = await fetch(
           isExisting ? `/api/services/${srv.id}` : "/api/services",
           {
@@ -537,18 +546,26 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
               title: srv.title,
               category: srv.category || "General",
               shortDescription: srv.shortDescription,
-              description: srv.fullDescription || srv.shortDescription || "Service package",
-              coverUrl: srv.coverUrl,
+              description: resolvedDescription,
+              ...(srv.fullDescription && srv.fullDescription.trim().length >= 10
+                ? { fullDescription: srv.fullDescription.trim() }
+                : {}),
+              coverUrl: srv.coverUrl || undefined,
               coverAlt: srv.coverAlt,
               pricingModel: srv.pricingModel || "Fixed price",
               priceAmount: srv.priceAmount ?? 0,
               currency: srv.currency || "USD",
+              durationMinutes: srv.durationMinutes,
               estimatedDuration: srv.estimatedDuration || "60 mins",
+              bufferMinutes: srv.bufferMinutes,
+              minNoticeHours: srv.minNoticeHours,
+              maxAdvanceDays: srv.maxAdvanceDays,
               availabilityStatus: srv.availabilityStatus || "Available",
               availabilityDetail: srv.availabilityDetail,
               sessionFormat: srv.sessionFormat,
               revisionsIncluded: srv.revisionsIncluded,
               deliverables: srv.deliverables || [],
+              availabilitySlots: srv.availabilitySlots || [],
               isPublished: srv.isPublished ?? true,
             }),
           }
@@ -579,10 +596,15 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       }
     }
 
+    const existsLocally = Boolean(srv.id && services.some((s) => s.id === srv.id));
     const created = srv as ProfileServiceItem;
-    setServices((prev) => [created, ...prev]);
+    setServices((prev) =>
+      existsLocally
+        ? prev.map((s) => (s.id === created.id ? { ...s, ...created } : s))
+        : [created, ...prev]
+    );
     showToast(
-      "Service Created",
+      existsLocally ? "Service Updated" : "Service Created",
       `'${created.title}' is now ${created.isPublished ? "live on your profile" : "in draft mode"}.`
     );
   };
@@ -803,8 +825,9 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     bookingId: string,
     proposedDate: string,
     proposedSlot: string,
-    note?: string
-  ) => {
+    note?: string,
+    explicitActorRole?: "creator" | "client"
+  ): Promise<{ ok: boolean; error?: string }> => {
     if (isAuthenticated && isUuid(bookingId)) {
       try {
         const res = await fetch(`/api/bookings/${bookingId}/negotiation`, {
@@ -817,28 +840,32 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
             note,
           }),
         });
-        const json = await res.json();
+        const json = await res.json().catch(() => null);
         if (!res.ok) {
-          showToast(
-            "Proposal Failed",
-            json?.error?.message || "Could not propose alternative time."
-          );
-          return;
+          const errorMsg =
+            json?.error?.message || "Could not propose alternative time.";
+          showToast("Proposal Failed", errorMsg, "error");
+          return { ok: false, error: errorMsg };
+        }
+        if (json?.data?.booking) {
+          applyServerBooking(json.data.booking);
         }
         await refreshBookingsFromApi();
+        refreshDashboard();
         showToast(
           "Alternative Proposal Sent",
           "Dual slot holds (S1 & S2) active. 24-hour response timer reset for recipient."
         );
-        return;
+        return { ok: true };
       } catch {
-        showToast("Error", "Network error submitting alternative time.");
-        return;
+        const errorMsg = "Network error submitting alternative time.";
+        showToast("Error", errorMsg, "error");
+        return { ok: false, error: errorMsg };
       }
     }
 
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    const actorRole = alternativeModalData?.actorRole || "creator";
+    const actorRole = explicitActorRole || alternativeModalData?.actorRole || "creator";
 
     updateBookingsAndPersist((prev) =>
       prev.map((b) => {
@@ -879,6 +906,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       "Alternative Proposal Sent",
       "Dual slot holds (S1 & S2) active. 24-hour response timer reset for recipient."
     );
+    return { ok: true };
   };
 
   const handleAcceptAlternative = async (
@@ -1489,6 +1517,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
                 setCreateServiceOpen(true);
               }}
               onTogglePublication={handleToggleServicePublication}
+              onDeleteService={handleDeleteService}
               onEditService={(s) => {
                 setEditingService(s);
                 setCreateServiceOpen(true);
@@ -1647,7 +1676,11 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
                 transition={{ duration: 0.2 }}
                 className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[#203B35]/20 bg-[#203B35] text-[#FAF8F3] px-4 py-3 shadow-2xl max-w-sm"
               >
-                <CheckCircle2 className="h-4 w-4 text-[#4E9F76] shrink-0 mt-0.5" />
+                {toast.variant === "error" ? (
+                  <AlertCircle className="h-4 w-4 text-[#E5A93C] shrink-0 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 text-[#4E9F76] shrink-0 mt-0.5" />
+                )}
                 <div className="space-y-0.5 flex-1">
                   <p className="text-xs font-semibold">{toast.title}</p>
                   {toast.description && (

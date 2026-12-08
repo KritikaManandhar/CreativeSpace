@@ -63,6 +63,7 @@ export interface UnifiedBookingItem {
   serviceId: string;
   serviceTitle: string;
   serviceCategory: string;
+  serviceAvailabilitySlots?: string[];
   priceAmount: number;
   currency: string;
   deliverables: string[];

@@ -148,3 +148,36 @@ export interface ExploreIdeaItem {
   createdAt?: string;
   updatedAt?: string;
 }
+
+/**
+ * Validates image URLs before passing them to `next/image`.
+ * Permits leading-slash paths (excluding protocol-relative `//`), `http:`/`https:` URLs,
+ * and safe raster `data:image/...;base64,...` URIs while rejecting bare filenames.
+ */
+export function sanitizeExploreImageUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    if (trimmed.includes("\\") || trimmed.includes("..")) return null;
+    return trimmed;
+  }
+
+  if (/^data:image\/(png|jpe?g|webp|gif|avif);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return trimmed;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
