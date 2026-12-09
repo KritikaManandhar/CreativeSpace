@@ -147,13 +147,114 @@ export interface AdminUserRecord {
   disciplines?: unknown;
   lastActiveAt?: string | null;
   createdAt: string;
+  openReportsCount?: number;
+  totalReportsCount?: number;
+  moderationHistoryCount?: number;
   _count?: {
     createdProjects: number;
     createdIdeas: number;
+    createdPosts?: number;
     creatorServices: number;
     bookingsAsClient: number;
     bookingsAsCreator: number;
   };
+}
+
+export interface AdminUsersSummary {
+  totalUsers: number;
+  activeUsers: number;
+  suspendedUsers: number;
+  recentUsers: number;
+  reportedUsers?: number;
+  openReportedUsers?: number;
+  filteredCount?: number;
+}
+
+export interface AdminUserPortfolioProjectItem {
+  id: string;
+  featured: boolean;
+  displayOrder: number;
+  project: {
+    id: string;
+    title: string;
+    description?: string | null;
+    category: string;
+    status: string;
+    visibility: string;
+    createdAt: string;
+    _count?: {
+      likes: number;
+      comments: number;
+      versions: number;
+    };
+  };
+}
+
+export interface AdminUserDetailResponse {
+  user: AdminUserRecord & {
+    bio?: string | null;
+    socialLinks?: Record<string, string> | null;
+    socialPrivacy?: string;
+    timezone?: string;
+    isAdmin?: boolean;
+    updatedAt?: string;
+    _count?: {
+      createdProjects: number;
+      createdIdeas: number;
+      createdPosts: number;
+      creatorServices: number;
+      bookingsAsClient: number;
+      bookingsAsCreator: number;
+      followers: number;
+      following: number;
+      reports: number;
+    };
+    portfolio?: {
+      id: string;
+      customSlug?: string | null;
+      createdAt: string;
+      portfolioProjects: AdminUserPortfolioProjectItem[];
+    } | null;
+    createdProjects: Array<{
+      id: string;
+      title: string;
+      description?: string | null;
+      category: string;
+      status: string;
+      visibility: string;
+      createdAt: string;
+      _count?: {
+        likes: number;
+        comments: number;
+        versions: number;
+      };
+    }>;
+    creatorServices: Array<{
+      id: string;
+      title: string;
+      category: string;
+      shortDescription?: string | null;
+      pricingModel: string;
+      durationMinutes: number;
+      priceInMinorUnits: number;
+      currency: string;
+      availabilityStatus: string;
+      isActive: boolean;
+      createdAt: string;
+    }>;
+  };
+  reportsAgainst: AdminReportRecord[];
+  reportsSubmitted: Array<{
+    id: string;
+    targetType: string;
+    targetId: string;
+    reason: string;
+    status: ModerationReportStatus;
+    resolutionNote?: string | null;
+    resolvedAt?: string | null;
+    createdAt: string;
+  }>;
+  moderationHistory: AdminActivityRecord[];
 }
 
 export interface AdminBookingRecord {
@@ -275,22 +376,34 @@ export async function fetchAdminOverview(
 }
 
 export async function fetchAdminUsers(params?: {
-  status?: "all" | "active" | "suspended" | "recent";
+  status?: "all" | "active" | "suspended" | "reported" | "recent";
+  role?: "all" | "USER" | "ADMIN";
+  dateRange?: "all" | "7d" | "30d" | "90d" | "custom";
+  registeredFrom?: string;
+  registeredTo?: string;
   q?: string;
 }) {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
+  if (params?.role && params.role !== "all") sp.set("role", params.role);
+  if (params?.dateRange && params.dateRange !== "all" && params.dateRange !== "custom") {
+    sp.set("dateRange", params.dateRange);
+  }
+  if (params?.registeredFrom) sp.set("registeredFrom", params.registeredFrom);
+  if (params?.registeredTo) sp.set("registeredTo", params.registeredTo);
   if (params?.q) sp.set("q", params.q);
   const res = await fetch(`/api/admin/users?${sp.toString()}`, { cache: "no-store" });
   return parseApiResponse<{
-    summary: {
-      totalUsers: number;
-      activeUsers: number;
-      suspendedUsers: number;
-      recentUsers: number;
-    };
+    summary: AdminUsersSummary;
     users: AdminUserRecord[];
   }>(res, "Failed to load platform users");
+}
+
+export async function fetchAdminUserDetail(userId: string) {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    cache: "no-store",
+  });
+  return parseApiResponse<AdminUserDetailResponse>(res, "Failed to load user details");
 }
 
 export async function updateAdminUser(
@@ -307,6 +420,18 @@ export async function updateAdminUser(
     body: JSON.stringify(payload),
   });
   return parseApiResponse<AdminUserRecord>(res, "Failed to update user status");
+}
+
+export async function deleteAdminUser(userId: string, reason: string) {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  return parseApiResponse<{ deleted: boolean; id: string; username: string; email: string }>(
+    res,
+    "Failed to permanently delete user"
+  );
 }
 
 export async function fetchAdminContent(q?: string) {

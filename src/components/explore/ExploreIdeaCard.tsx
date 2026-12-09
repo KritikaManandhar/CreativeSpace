@@ -7,6 +7,7 @@ import { ArrowUpRight, Lightbulb, Users, Sparkles, Coins } from "lucide-react";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import { sanitizeExploreImageUrl, type ExploreIdeaItem } from "./exploreTypes";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ExploreIdeaCardProps {
   idea: ExploreIdeaItem;
@@ -180,13 +181,21 @@ export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
           </div>
         </Link>
 
-        <Link
-          href={ideaDetailHref}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#203B35] px-3 py-1.5 text-[12px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
-        >
-          <span>Explore</span>
-          <ArrowUpRight className="h-3 w-3 text-[#9DB5A5]" />
-        </Link>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ReportCreatorButton
+            creatorId={idea.creator.id}
+            creatorUsername={idea.creator.username}
+            creatorDisplayName={idea.creator.displayName || idea.creator.username}
+            sourceContext={`Idea card: ${idea.title}`}
+          />
+          <Link
+            href={ideaDetailHref}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#203B35] px-3 py-1.5 text-[12px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
+          >
+            <span>Explore</span>
+            <ArrowUpRight className="h-3 w-3 text-[#9DB5A5]" />
+          </Link>
+        </div>
       </div>
     </article>
   );

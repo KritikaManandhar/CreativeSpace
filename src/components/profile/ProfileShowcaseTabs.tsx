@@ -28,6 +28,7 @@ interface ProfileShowcaseTabsProps {
   activeTab: ProfileTab;
   onTabChange: (tab: ProfileTab) => void;
   perspective: ProfilePerspective;
+  isAccountOwner?: boolean;
   profile: UserProfileRecord;
   projects: ProfileDisplayProject[];
   projectsLoading?: boolean;
@@ -45,6 +46,7 @@ export function ProfileShowcaseTabs({
   activeTab,
   onTabChange,
   perspective,
+  isAccountOwner = false,
   profile,
   projects,
   projectsLoading = false,
@@ -58,10 +60,13 @@ export function ProfileShowcaseTabs({
   onRefreshIdeas,
 }: ProfileShowcaseTabsProps) {
   const {
+    id: ownerId,
+    username: ownerUsername,
     displayName: ownerDisplayName,
     services,
     ideas,
   } = profile;
+  const canReportCreator = perspective === "visitor" && !isAccountOwner;
   const visibleServicesCount =
     publishedServicesCount;
   const [disciplineFilter, setDisciplineFilter] = useState<string>("All");
@@ -297,6 +302,12 @@ export function ProfileShowcaseTabs({
                   key={project.id}
                   project={project}
                   onSelectProject={onSelectProject}
+                  creatorFallback={{
+                    id: ownerId,
+                    username: ownerUsername,
+                    displayName: ownerDisplayName,
+                  }}
+                  canReport={canReportCreator}
                 />
               ))}
             </div>
@@ -311,7 +322,10 @@ export function ProfileShowcaseTabs({
         <ProfileServicesTab
           services={services}
           perspective={perspective}
+          ownerId={ownerId}
+          ownerUsername={ownerUsername}
           ownerDisplayName={ownerDisplayName}
+          canReport={canReportCreator}
           onSelectService={onSelectService}
         />
       )}
@@ -323,7 +337,10 @@ export function ProfileShowcaseTabs({
         <ProfileIdeasTab
           ideas={ideas}
           perspective={perspective}
+          ownerId={ownerId}
+          ownerUsername={ownerUsername}
           ownerDisplayName={ownerDisplayName}
+          canReport={canReportCreator}
           currentUserId={currentUserId}
           onRefreshIdeas={onRefreshIdeas}
         />

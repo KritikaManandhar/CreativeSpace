@@ -508,6 +508,7 @@ export function ProfilePageClient({
           <ProfileHeroSection
             profile={displayedProfile}
             perspective={effectivePerspective}
+            isAccountOwner={isAccountOwner}
             projectsCount={dbProjects.length}
             publishedServicesCount={publishedServicesCount}
             ideasCount={visibleIdeasCount}
@@ -523,6 +524,7 @@ export function ProfilePageClient({
             activeTab={activeTab}
             onTabChange={setActiveTab}
             perspective={effectivePerspective}
+            isAccountOwner={isAccountOwner}
             profile={displayedProfile}
             projects={dbProjects}
             projectsLoading={false}

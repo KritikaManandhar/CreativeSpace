@@ -6,7 +6,12 @@ export const dynamic = "force-dynamic";
 export default function AdminUsersPage({
   searchParams,
 }: {
-  searchParams?: { status?: string };
+  searchParams?: { status?: string; userId?: string };
 }) {
-  return <AdminUsersClient initialStatus={searchParams?.status} />;
+  return (
+    <AdminUsersClient
+      initialStatus={searchParams?.status}
+      initialUserId={searchParams?.userId}
+    />
+  );
 }

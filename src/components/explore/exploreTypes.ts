@@ -87,6 +87,7 @@ export interface ExploreServiceItem {
   pricingModel?: "Fixed" | "Hourly" | "Starting At" | string;
   estimatedDuration: string;
   availabilityStatus: "Available" | "Limited Slots" | "Booked";
+  creatorId?: string;
   creatorUsername: string;
   creatorDisplayName: string;
   creatorAvatarUrl?: string | null;

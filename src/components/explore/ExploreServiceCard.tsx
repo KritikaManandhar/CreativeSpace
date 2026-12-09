@@ -7,6 +7,7 @@ import { ArrowUpRight, Briefcase, Clock } from "lucide-react";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import { sanitizeExploreImageUrl, type ExploreServiceItem } from "./exploreTypes";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ExploreServiceCardProps {
   service: ExploreServiceItem;
@@ -102,24 +103,32 @@ export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
             {service.shortDescription}
           </p>
 
-          {/* Creator Attribution */}
-          <Link
-            href={creatorHref}
-            className="mt-3 flex items-center gap-2 group/creator w-fit"
-            aria-label={`Creator profile of ${service.creatorDisplayName}`}
-          >
-            <FeedAvatar
-              avatarUrl={service.creatorAvatarUrl}
-              initials={initials}
-              tone="#203B35"
-              accent="#9DB5A5"
-              name={service.creatorDisplayName}
-              size="xs"
+          {/* Creator Attribution & Report */}
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <Link
+              href={creatorHref}
+              className="flex items-center gap-2 group/creator min-w-0"
+              aria-label={`Creator profile of ${service.creatorDisplayName}`}
+            >
+              <FeedAvatar
+                avatarUrl={service.creatorAvatarUrl}
+                initials={initials}
+                tone="#203B35"
+                accent="#9DB5A5"
+                name={service.creatorDisplayName}
+                size="xs"
+              />
+              <span className="text-[12px] text-[#5D635F] group-hover/creator:text-[#203B35] group-hover/creator:underline truncate">
+                by <strong className="font-medium text-[#203B35]">{service.creatorDisplayName}</strong>
+              </span>
+            </Link>
+            <ReportCreatorButton
+              creatorId={service.creatorId}
+              creatorUsername={service.creatorUsername}
+              creatorDisplayName={service.creatorDisplayName}
+              sourceContext={`Service card: ${service.title}`}
             />
-            <span className="text-[12px] text-[#5D635F] group-hover/creator:text-[#203B35] group-hover/creator:underline truncate">
-              by <strong className="font-medium text-[#203B35]">{service.creatorDisplayName}</strong>
-            </span>
-          </Link>
+          </div>
         </div>
       </div>
 

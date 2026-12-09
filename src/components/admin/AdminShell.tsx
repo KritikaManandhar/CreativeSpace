@@ -179,16 +179,6 @@ export function AdminShell({
                   );
                 })}
               </nav>
-
-              <div className="mt-4 rounded-xl border border-[#203B35]/10 bg-[#EFECE2]/70 p-3">
-                <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#5D635F]">
-                  Session Guard
-                </p>
-                <p className="mt-1 text-[12px] leading-relaxed text-[#282B2A]/80">
-                  Authoritative <span className="font-semibold text-[#203B35]">ADMIN</span> access
-                  verified. All governance actions are audited.
-                </p>
-              </div>
             </div>
           </aside>
 

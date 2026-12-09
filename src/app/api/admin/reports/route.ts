@@ -2,16 +2,10 @@ import { NextRequest } from "next/server";
 import { getCurrentUser, isAuthoritativeAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { ReportStatus, ReportTargetType } from "@prisma/client";
-import { z } from "zod";
+import { createModerationReport } from "@/lib/report-service";
+import { ReportStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
-
-const CreateReportSchema = z.object({
-  targetType: z.nativeEnum(ReportTargetType),
-  targetId: z.string().uuid("Invalid target ID"),
-  reason: z.string().min(5, "Reason must be at least 5 characters").max(1000),
-});
 
 // GET /api/admin/reports - List moderation reports (Admin only)
 export async function GET(req: NextRequest) {
@@ -54,19 +48,12 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { targetType, targetId, reason } = CreateReportSchema.parse(body);
+    const result = await createModerationReport(user.id, body);
+    if ("error" in result && result.error) {
+      return result.error;
+    }
 
-    const report = await prisma.report.create({
-      data: {
-        reporterId: user.id,
-        targetType,
-        targetId,
-        reason: reason.trim(),
-        status: ReportStatus.Open,
-      },
-    });
-
-    return apiSuccess(report, 201);
+    return apiSuccess(result.report, 201);
   } catch (error) {
     return handleApiError(error);
   }

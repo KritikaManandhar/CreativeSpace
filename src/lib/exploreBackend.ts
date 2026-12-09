@@ -314,6 +314,7 @@ export async function getExploreInitialData(): Promise<{
       pricingModel: "Starting At",
       estimatedDuration: `${s.durationMinutes} mins`,
       availabilityStatus: "Available",
+      creatorId: s.creator.id,
       creatorUsername: s.creator.username,
       creatorDisplayName: s.creator.displayName || s.creator.username,
       creatorAvatarUrl: s.creator.avatarUrl,

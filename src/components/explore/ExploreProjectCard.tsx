@@ -7,6 +7,7 @@ import { ArrowUpRight, GitBranch, Heart, Sparkles, Layers } from "lucide-react";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import { sanitizeExploreImageUrl, type ExploreProjectItem } from "./exploreTypes";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ExploreProjectCardProps {
   project: ExploreProjectItem;
@@ -139,7 +140,14 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
             </div>
           </Link>
 
-          <button
+          <div className="flex items-center gap-1.5 shrink-0">
+            <ReportCreatorButton
+              creatorId={project.creator.id}
+              creatorUsername={project.creator.username}
+              creatorDisplayName={creatorName}
+              sourceContext={`Project card: ${project.title}`}
+            />
+            <button
             type="button"
             onClick={() => setLiked((prev) => !prev)}
             aria-label={liked ? "Unlike project" : "Like project"}
@@ -156,7 +164,8 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
               }`}
             />
             <span className="tabular-nums font-mono text-[11px]">{currentLikes}</span>
-          </button>
+            </button>
+          </div>
         </div>
       </div>
     </article>

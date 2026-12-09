@@ -234,13 +234,27 @@ export async function inviteCreatorToProject(
   return parseApiResponse<unknown>(res, "Failed to invite creator to project");
 }
 
-export async function reportCreator(creatorId: string, reason: string): Promise<unknown> {
-  const res = await fetch("/api/admin/reports", {
+export async function reportCreator(
+  creatorId: string | undefined,
+  reason: string,
+  options?: {
+    creatorUsername?: string;
+    category?: string;
+    sourceContext?: string;
+  }
+): Promise<unknown> {
+  const res = await fetch("/api/reports", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       targetType: "User",
-      targetId: creatorId,
+      ...(typeof creatorId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(creatorId)
+        ? { targetId: creatorId }
+        : {}),
+      ...(options?.creatorUsername ? { targetUsername: options.creatorUsername } : {}),
+      ...(options?.category ? { category: options.category } : {}),
+      ...(options?.sourceContext ? { sourceContext: options.sourceContext } : {}),
       reason: reason.trim(),
     }),
   });

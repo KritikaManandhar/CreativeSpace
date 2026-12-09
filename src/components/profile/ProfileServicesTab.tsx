@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Image from "next/image";
 import { ArrowUpRight, Briefcase, Calendar, Clock, EyeOff, Sparkles } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 import {
   formatServicePrice,
   type ProfilePerspective,
@@ -14,7 +15,10 @@ import {
 interface ProfileServicesTabProps {
   services: ProfileServiceItem[];
   perspective: ProfilePerspective;
+  ownerId?: string;
+  ownerUsername?: string;
   ownerDisplayName: string;
+  canReport?: boolean;
   onSelectService: (service: ProfileServiceItem, initialMode?: "details" | "booking") => void;
 }
 
@@ -44,7 +48,10 @@ export function getAvailabilityStyle(status: ServiceAvailabilityStatus): {
 export function ProfileServicesTab({
   services,
   perspective,
+  ownerId,
+  ownerUsername,
   ownerDisplayName,
+  canReport = false,
   onSelectService,
 }: ProfileServicesTabProps) {
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
@@ -200,9 +207,19 @@ export function ProfileServicesTab({
                       </div>
                     )}
 
-                    <h3 className="font-serif text-[1.4rem] leading-[1.15] text-[#203B35]">
-                      {service.title}
-                    </h3>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-serif text-[1.4rem] leading-[1.15] text-[#203B35]">
+                        {service.title}
+                      </h3>
+                      {canReport && (
+                        <ReportCreatorButton
+                          creatorId={ownerId}
+                          creatorUsername={ownerUsername}
+                          creatorDisplayName={ownerDisplayName}
+                          sourceContext={`Service card: ${service.title}`}
+                        />
+                      )}
+                    </div>
 
                     <p className="mt-2 text-[13.5px] leading-[1.6] text-[#282B2A]/85 line-clamp-2">
                       {service.shortDescription}

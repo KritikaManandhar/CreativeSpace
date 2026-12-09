@@ -16,10 +16,12 @@ import {
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import type { ProfilePerspective, UserProfileRecord } from "@/data/mockProfiles";
 import { ProfileAvatarBadge, ProfileCoverArtwork } from "./ProfileVisualMedia";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ProfileHeroSectionProps {
   profile: UserProfileRecord;
   perspective: ProfilePerspective;
+  isAccountOwner?: boolean;
   projectsCount?: number;
   publishedServicesCount: number;
   ideasCount?: number;
@@ -33,6 +35,7 @@ interface ProfileHeroSectionProps {
 export function ProfileHeroSection({
   profile,
   perspective,
+  isAccountOwner = false,
   projectsCount,
   publishedServicesCount,
   ideasCount,
@@ -190,18 +193,29 @@ export function ProfileHeroSection({
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={onCopyShareLink}
-                  aria-label={copiedLink ? "Profile link copied" : "Share profile link"}
-                  className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[#203B35]/20 bg-[#F6F3EB] text-[#203B35] hover:border-[#203B35]/40 hover:bg-[#EFECE2] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40"
-                >
-                  {copiedLink ? (
-                    <Check className="h-4 w-4 text-[#4E9F76]" />
-                  ) : (
-                    <Share2 className="h-4 w-4 text-[#5D635F]" />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onCopyShareLink}
+                    aria-label={copiedLink ? "Profile link copied" : "Share profile link"}
+                    className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[#203B35]/20 bg-[#F6F3EB] text-[#203B35] hover:border-[#203B35]/40 hover:bg-[#EFECE2] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40"
+                  >
+                    {copiedLink ? (
+                      <Check className="h-4 w-4 text-[#4E9F76]" />
+                    ) : (
+                      <Share2 className="h-4 w-4 text-[#5D635F]" />
+                    )}
+                  </button>
+                  {!isAccountOwner && (
+                    <ReportCreatorButton
+                      creatorId={profile.id}
+                      creatorUsername={profile.username}
+                      creatorDisplayName={profile.displayName}
+                      sourceContext="Creator profile page"
+                      variant="pill"
+                    />
                   )}
-                </button>
+                </div>
               )}
             </div>
           </div>

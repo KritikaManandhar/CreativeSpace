@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import { resolveSafeCardMediaUrl } from "./ProfileProjectCard";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 export interface ProfileDisplayIdeaRole {
   id: string;
@@ -79,6 +80,12 @@ export interface ProfileDisplayIdea {
 interface ProfileIdeaCardProps {
   idea: ProfileDisplayIdea;
   onSelectIdea: (idea: ProfileDisplayIdea) => void;
+  creatorFallback?: {
+    id?: string;
+    username?: string;
+    displayName?: string;
+  };
+  canReport?: boolean;
 }
 
 export function formatDisplayDate(dateInput: string | Date | undefined): string {
@@ -331,7 +338,12 @@ export function CategoryIdeaPlaceholder({ category }: { category: string }) {
   );
 }
 
-export function ProfileIdeaCard({ idea, onSelectIdea }: ProfileIdeaCardProps) {
+export function ProfileIdeaCard({
+  idea,
+  onSelectIdea,
+  creatorFallback,
+  canReport = false,
+}: ProfileIdeaCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const safeCoverUrl = resolveSafeCardMediaUrl(idea.coverImage);
 
@@ -566,16 +578,30 @@ export function ProfileIdeaCard({ idea, onSelectIdea }: ProfileIdeaCardProps) {
       </div>
 
       {/* Footer Info & Modal Trigger */}
-      <div className="mt-3.5 pt-2.5 border-t border-[#203B35]/10 flex items-center justify-between text-[11px] text-[#5D635F]">
+      <div className="mt-3.5 pt-2.5 border-t border-[#203B35]/10 flex items-center justify-between gap-2 text-[11px] text-[#5D635F]">
         <span className="font-mono">{publicDateText}</span>
-        <button
-          type="button"
-          onClick={() => onSelectIdea(idea)}
-          className="inline-flex items-center gap-1 font-medium text-[#203B35] hover:underline"
-        >
-          <span>View Idea</span>
-          <ArrowUpRight className="h-3 w-3" />
-        </button>
+        <div className="flex items-center gap-2">
+          {canReport && (
+            <ReportCreatorButton
+              creatorId={
+                idea.owner?.id && idea.owner.id !== "owner-id"
+                  ? idea.owner.id
+                  : creatorFallback?.id
+              }
+              creatorUsername={idea.owner?.username || creatorFallback?.username}
+              creatorDisplayName={idea.owner?.displayName || creatorFallback?.displayName}
+              sourceContext={`Idea card: ${idea.title}`}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => onSelectIdea(idea)}
+            className="inline-flex items-center gap-1 font-medium text-[#203B35] hover:underline"
+          >
+            <span>View Idea</span>
+            <ArrowUpRight className="h-3 w-3" />
+          </button>
+        </div>
       </div>
     </article>
   );

@@ -17,7 +17,10 @@ import { ProfileIdeaDetailModal } from "./ProfileIdeaDetailModal";
 interface ProfileIdeasTabProps {
   ideas: Array<ProfileDisplayIdea | ProfileIdeaItem>;
   perspective: ProfilePerspective;
+  ownerId?: string;
+  ownerUsername?: string;
   ownerDisplayName: string;
+  canReport?: boolean;
   currentUserId?: string | null;
   onRefreshIdeas?: () => void;
 }
@@ -86,7 +89,10 @@ function normalizeToDisplayIdea(
 export function ProfileIdeasTab({
   ideas,
   perspective,
+  ownerId,
+  ownerUsername,
   ownerDisplayName,
+  canReport = false,
   currentUserId,
   onRefreshIdeas,
 }: ProfileIdeasTabProps) {
@@ -213,6 +219,12 @@ export function ProfileIdeasTab({
               key={idea.id}
               idea={idea}
               onSelectIdea={(selected) => setSelectedIdea(selected)}
+              creatorFallback={{
+                id: ownerId,
+                username: ownerUsername,
+                displayName: ownerDisplayName,
+              }}
+              canReport={canReport}
             />
           ))}
         </div>

@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
 import { resolveProjectPreviewMedia } from "@/lib/media-embeds";
 import type { ProjectGalleryAsset } from "@/data/mockProfiles";
@@ -112,11 +113,19 @@ export function resolveSafeCardMediaUrl(rawUrl: string | null | undefined): stri
 interface ProfileProjectCardProps {
   project: ProfileDisplayProject;
   onSelectProject: (project: ProfileDisplayProject) => void;
+  creatorFallback?: {
+    id?: string;
+    username?: string;
+    displayName?: string;
+  };
+  canReport?: boolean;
 }
 
 export function ProfileProjectCard({
   project,
   onSelectProject,
+  creatorFallback,
+  canReport = false,
 }: ProfileProjectCardProps) {
   const mediaInfo = resolveProjectPreviewMedia(project);
   const resolvedCover = mediaInfo.coverUrl || project.coverUrl;
@@ -271,6 +280,14 @@ export function ProfileProjectCard({
               {project.updatedAt}
             </span>
           </div>
+          {canReport && (
+            <ReportCreatorButton
+              creatorId={project.creator?.id || creatorFallback?.id}
+              creatorUsername={project.creator?.username || creatorFallback?.username}
+              creatorDisplayName={project.creator?.displayName || creatorFallback?.displayName}
+              sourceContext={`Project card: ${project.title}`}
+            />
+          )}
         </div>
       </div>
     </article>

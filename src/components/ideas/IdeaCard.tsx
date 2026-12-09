@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Users, Sparkles, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 export interface IdeaCardRole {
   id: string;
@@ -170,13 +171,21 @@ export function IdeaCard({ idea }: IdeaCardProps) {
             </span>
           </div>
 
-          <Link
-            href={`/ideas/${idea.id}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-1 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] hover:border-[#203B35] transition-all"
-          >
-            <span>Explore</span>
-            <ArrowRight className="h-3 w-3" />
-          </Link>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <ReportCreatorButton
+              creatorId={idea.owner.id}
+              creatorUsername={idea.owner.username}
+              creatorDisplayName={idea.owner.displayName || idea.owner.username}
+              sourceContext={`Idea card: ${idea.title}`}
+            />
+            <Link
+              href={`/ideas/${idea.id}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-1 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] hover:border-[#203B35] transition-all"
+            >
+              <span>Explore</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
         </div>
       </div>
     </div>
