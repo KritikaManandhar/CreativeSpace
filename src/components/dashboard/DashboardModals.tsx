@@ -42,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import { uploadPublicFileToUploadcare } from "@/lib/uploadcare-client";
 import {
   PRESET_BOOKING_TIME_SLOTS,
   buildTimeRangeLabel,
@@ -1043,7 +1044,7 @@ export function CreateProjectModal({
                       ? "CreativeSpace uses SoundCloud for audio hosting. Provide your SoundCloud track URL below to generate an approved embedded player that visitors can play directly within CreativeSpace (with no autoplay)."
                       : discipline === "UI/UX"
                       ? "For web and interface designs, upload UI screenshots to this gallery and enter your deployed live website URL (e.g. Vercel) in the Links & Credits tab."
-                      : "Upload high-resolution images or plates to be stored in Supabase Storage. You can also attach YouTube videos, SoundCloud audio, or PDF documents."}
+                      : "Upload high-resolution images or plates for your public project gallery. You can also attach YouTube videos, SoundCloud audio, or PDF documents."}
                   </p>
                 </div>
               </div>
@@ -1107,7 +1108,7 @@ export function CreateProjectModal({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
                         <Upload className="h-3.5 w-3.5" />
-                        <span>Upload Image File (Supabase Storage)</span>
+                        <span>Upload Image File</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -2524,19 +2525,12 @@ export function CreateServiceModal({
     setIsUploadingCover(true);
     setErrorNotice(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/services/cover", {
-        method: "POST",
-        body: formData,
+      const uploaded = await uploadPublicFileToUploadcare(file, {
+        kind: "image",
+        maxBytes: 8 * 1024 * 1024,
       });
-      const uploadJson = await uploadRes.json().catch(() => null);
-      const uploadedCoverUrl = uploadJson?.data?.coverUrl;
-      if (!uploadRes.ok || !uploadedCoverUrl) {
-        throw new Error(uploadJson?.error?.message || "Failed to upload cover artwork.");
-      }
 
-      setCoverUrl(uploadedCoverUrl);
+      setCoverUrl(uploaded.url);
       setCoverBroken(false);
       clearFieldError("coverUrl");
       if (!coverAlt.trim()) {

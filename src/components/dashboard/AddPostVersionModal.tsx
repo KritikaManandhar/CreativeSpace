@@ -4,6 +4,7 @@ import React, { useState, useRef } from "react";
 import Image from "next/image";
 import { GitBranch, Upload, X, Loader2, Check, AlertCircle } from "lucide-react";
 import { addPostVersion } from "@/lib/features/posts";
+import { uploadPublicFileToUploadcare } from "@/lib/uploadcare-client";
 
 interface AddPostVersionModalProps {
   isOpen: boolean;
@@ -42,40 +43,19 @@ export function AddPostVersionModal({
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const res = await fetch("/api/posts/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            postId,
-            fileName: file.name,
-            mimeType: file.type || "application/octet-stream",
-            fileSize: file.size,
-          }),
+        const uploaded = await uploadPublicFileToUploadcare(file, {
+          kind: "media",
+          maxBytes: 50 * 1024 * 1024,
         });
-
-        const uploadData = await res.json();
-        if (!res.ok) {
-          throw new Error(uploadData.error?.message || "Failed to generate upload URL");
-        }
-
-        const uploadRes = await fetch(uploadData.data.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
-          body: file,
-        });
-
-        if (!uploadRes.ok) {
-          throw new Error(`Failed to upload ${file.name}`);
-        }
 
         setUploadedFiles((prev) => [
           ...prev,
           {
-            fileUrl: uploadData.data.fileUrl,
-            storagePath: uploadData.data.storagePath,
-            fileName: file.name,
+            fileUrl: uploaded.url,
+            storagePath: uploaded.storagePath,
+            fileName: uploaded.fileName,
             mimeType: file.type || "image/jpeg",
-            fileSize: file.size,
+            fileSize: uploaded.fileSize,
             order: prev.length,
           },
         ]);

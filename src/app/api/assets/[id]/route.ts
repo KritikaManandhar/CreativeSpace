@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { authorize, getEffectiveRole } from "@/lib/rbac";
 import { storageService } from "@/lib/storage";
+import { cleanupUnreferencedUploadcareFiles } from "@/lib/uploadcare";
 import { apiSuccess, apiError, handleApiError, AppError } from "@/lib/api-response";
 import { Visibility, VersionStatus } from "@prisma/client";
 
@@ -191,6 +192,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     } catch (storageErr) {
       console.warn("Storage deletion warning (file may not exist):", storageErr);
     }
+    await cleanupUnreferencedUploadcareFiles([asset.storagePath, asset.thumbnailPath]);
 
     return apiSuccess({ message: "Asset deleted successfully" });
   } catch (error) {

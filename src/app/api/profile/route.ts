@@ -3,6 +3,7 @@ import { getCurrentUser, isAuthoritativeAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ProfileUpdateSchema } from "@/lib/validations/auth";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
+import { cleanupUnreferencedUploadcareFiles } from "@/lib/uploadcare";
 
 /**
  * GET /api/profile
@@ -76,7 +77,13 @@ export async function PATCH(req: NextRequest) {
     if (validatedData.bio !== undefined) {
       updatePayload.bio = validatedData.bio.trim() || null;
     }
+    let previousAvatarUrl: string | null = null;
     if (validatedData.avatarUrl !== undefined) {
+      const existingProfile = await prisma.user.findUnique({
+        where: { id: currentUser.id },
+        select: { avatarUrl: true },
+      });
+      previousAvatarUrl = existingProfile?.avatarUrl ?? null;
       updatePayload.avatarUrl = validatedData.avatarUrl.trim() || null;
     }
     if (validatedData.disciplines !== undefined) {
@@ -111,6 +118,10 @@ export async function PATCH(req: NextRequest) {
         updatedAt: true,
       },
     });
+
+    if (previousAvatarUrl && previousAvatarUrl !== updatedUser.avatarUrl) {
+      await cleanupUnreferencedUploadcareFiles([previousAvatarUrl]);
+    }
 
     return apiSuccess({
       user: {

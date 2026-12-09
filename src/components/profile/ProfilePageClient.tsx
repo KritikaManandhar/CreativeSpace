@@ -397,14 +397,39 @@ export function ProfilePageClient({
     window.setTimeout(() => setCopiedLink(false), 2200);
   };
 
-  const handleApplyProfileEdits = (updated: Partial<UserProfileRecord>) => {
+  const handleApplyProfileEdits = async (updated: Partial<UserProfileRecord>) => {
     setProfile((curr) => ({
       ...curr,
       ...updated,
     }));
+
+    if (initialPortfolio?.foundInDb && initialPortfolio?.isOwner && effectivePerspective === "owner") {
+      try {
+        const res = await fetch("/api/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            displayName: updated.displayName,
+            bio: updated.bio ?? "",
+            avatarUrl: updated.avatarUrl ?? "",
+            disciplines: updated.disciplines,
+            socialLinks: updated.socialLinks,
+          }),
+        });
+        if (res.ok) {
+          setHasLocalEdits(false);
+          setPreviewNotice(null);
+          router.refresh();
+          return;
+        }
+      } catch {
+        // Fallback to local state notice if network call failed
+      }
+    }
+
     setHasLocalEdits(true);
     setPreviewNotice(
-      "Profile preview updated locally — changes live in frontend state and are not persisted to a backend."
+      "Profile preview updated locally ? changes live in frontend state and are not persisted to a backend."
     );
   };
 

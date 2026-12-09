@@ -3,6 +3,7 @@ import { SlotReservationStatus } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
+import { cleanupUnreferencedUploadcareFiles } from "@/lib/uploadcare";
 import { UpdateServiceSchema } from "@/lib/validations/service";
 import {
   USER_PUBLIC_SELECT,
@@ -180,6 +181,10 @@ export async function PATCH(req: NextRequest, { params }: RouteContext) {
       },
     });
 
+    if (parsed.coverUrl !== undefined && existing.coverUrl && existing.coverUrl !== updated.coverUrl) {
+      await cleanupUnreferencedUploadcareFiles([existing.coverUrl]);
+    }
+
     return apiSuccess({ service: serializeService(updated) });
   } catch (err) {
     return handleApiError(err);
@@ -233,6 +238,10 @@ export async function DELETE(_req: NextRequest, { params }: RouteContext) {
     await prisma.creatorService.delete({
       where: { id: params.id },
     });
+
+    if (existing.coverUrl) {
+      await cleanupUnreferencedUploadcareFiles([existing.coverUrl]);
+    }
 
     return apiSuccess({
       deleted: true,

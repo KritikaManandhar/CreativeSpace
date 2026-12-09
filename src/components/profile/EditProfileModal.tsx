@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { AlertCircle, Check, Sparkles, Upload, X } from "lucide-react";
+import { AlertCircle, Check, Loader2, Sparkles, Upload, X } from "lucide-react";
+import { uploadPublicFileToUploadcare } from "@/lib/uploadcare-client";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
 import {
@@ -52,6 +53,7 @@ export function EditProfileModal({
   const [disciplines, setDisciplines] = useState<string[]>(profile.disciplines);
   const [socialLinks, setSocialLinks] = useState<Record<string, string>>(profile.socialLinks);
   const [errors, setErrors] = useState<EditErrors>({});
+  const [uploadingTarget, setUploadingTarget] = useState<"avatar" | "cover" | null>(null);
 
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const coverFileInputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +97,7 @@ export function EditProfileModal({
   const previewCoverUrl = sanitizePreviewImageUrl(coverUrl);
   const previewInitials = deriveInitials(displayName || profile.displayName);
 
-  const handleLocalFileSelect = (
+  const handleLocalFileSelect = async (
     e: React.ChangeEvent<HTMLInputElement>,
     target: "avatar" | "cover"
   ) => {
@@ -103,11 +105,11 @@ export function EditProfileModal({
     e.target.value = "";
     if (!file) return;
 
+    const errorKey = target === "avatar" ? "avatarUrl" : "coverUrl";
     if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
       setErrors((prev) => ({
         ...prev,
-        [target === "avatar" ? "avatarUrl" : "coverUrl"]:
-          "Please select a PNG, JPG, GIF, or WebP image file.",
+        [errorKey]: "Please select a PNG, JPG, GIF, or WebP image file.",
       }));
       return;
     }
@@ -115,25 +117,31 @@ export function EditProfileModal({
     if (file.size > MAX_UPLOAD_BYTES) {
       setErrors((prev) => ({
         ...prev,
-        [target === "avatar" ? "avatarUrl" : "coverUrl"]:
-          "Image preview must be 5 MB or smaller.",
+        [errorKey]: "Image must be 5 MB or smaller.",
       }));
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        if (target === "avatar") {
-          setAvatarUrl(reader.result);
-          setErrors((prev) => ({ ...prev, avatarUrl: undefined }));
-        } else {
-          setCoverUrl(reader.result);
-          setErrors((prev) => ({ ...prev, coverUrl: undefined }));
-        }
+    setUploadingTarget(target);
+    setErrors((prev) => ({ ...prev, [errorKey]: undefined }));
+    try {
+      const uploaded = await uploadPublicFileToUploadcare(file, {
+        kind: "image",
+        maxBytes: MAX_UPLOAD_BYTES,
+      });
+      if (target === "avatar") {
+        setAvatarUrl(uploaded.url);
+      } else {
+        setCoverUrl(uploaded.url);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err: any) {
+      setErrors((prev) => ({
+        ...prev,
+        [errorKey]: err?.message || "Failed to upload image. Please try again.",
+      }));
+    } finally {
+      setUploadingTarget(null);
+    }
   };
 
   const toggleDiscipline = (disc: string) => {
@@ -326,11 +334,16 @@ export function EditProfileModal({
                 />
                 <button
                   type="button"
+                  disabled={uploadingTarget !== null}
                   onClick={() => coverFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-3 py-1 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-3 py-1 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors disabled:opacity-50"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Upload Cover</span>
+                  {uploadingTarget === "cover" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  <span>{uploadingTarget === "cover" ? "Uploading..." : "Upload Cover"}</span>
                 </button>
               </div>
             </div>
@@ -359,11 +372,16 @@ export function EditProfileModal({
                 />
                 <button
                   type="button"
+                  disabled={uploadingTarget !== null}
                   onClick={() => avatarFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-3 py-1 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-3 py-1 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors disabled:opacity-50"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Upload Photo</span>
+                  {uploadingTarget === "avatar" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  <span>{uploadingTarget === "avatar" ? "Uploading..." : "Upload Photo"}</span>
                 </button>
               </div>
             </div>

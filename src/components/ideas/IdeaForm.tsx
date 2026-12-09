@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { uploadPublicFileToUploadcare } from "@/lib/uploadcare-client";
 import { useRouter } from "next/navigation";
 import {
   Plus,
@@ -13,6 +14,8 @@ import {
   Save,
   Send,
   HelpCircle,
+  Upload,
+  Loader2,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 
@@ -66,6 +69,7 @@ export function IdeaForm({ initialData, isEdit }: IdeaFormProps) {
   const [description, setDescription] = useState(initialData?.description || "");
   const [objectives, setObjectives] = useState(initialData?.objectives || "");
   const [coverImage, setCoverImage] = useState(initialData?.coverImage || "");
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [supportingMediaText, setSupportingMediaText] = useState(
     Array.isArray(initialData?.supportingMedia)
       ? initialData?.supportingMedia.join("\n")
@@ -332,10 +336,44 @@ export function IdeaForm({ initialData, isEdit }: IdeaFormProps) {
           </p>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-[#203B35]">
-            Cover Image URL
-          </label>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-medium text-[#203B35]">
+              Cover Image URL
+            </label>
+            <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-white px-3 py-1 text-[11.5px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors">
+              {isUploadingCover ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              <span>{isUploadingCover ? "Uploading..." : "Upload Image"}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                disabled={isUploadingCover || submitting}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setIsUploadingCover(true);
+                  setError(null);
+                  try {
+                    const uploaded = await uploadPublicFileToUploadcare(file, {
+                      kind: "image",
+                      maxBytes: 10 * 1024 * 1024,
+                    });
+                    setCoverImage(uploaded.url);
+                  } catch (err: any) {
+                    setError(err?.message || "Failed to upload cover image.");
+                  } finally {
+                    setIsUploadingCover(false);
+                  }
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
           <input
             type="url"
             value={coverImage}

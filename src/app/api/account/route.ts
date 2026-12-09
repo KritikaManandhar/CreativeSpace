@@ -3,6 +3,10 @@ import { getCurrentUser, isAuthoritativeAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { DeleteAccountSchema } from "@/lib/validations/auth";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
+import {
+  cleanupUnreferencedUploadcareFiles,
+  collectUploadcareUrlsFromValue,
+} from "@/lib/uploadcare";
 import { Prisma, SocialPrivacy, Visibility } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
@@ -125,6 +129,7 @@ export async function DELETE(req: NextRequest) {
         username: true,
         passwordHash: true,
         email: true,
+        avatarUrl: true,
       },
     });
 
@@ -148,6 +153,53 @@ export async function DELETE(req: NextRequest) {
     }
 
     const userId = dbUser.id;
+    const uploadcareCandidates = new Set<string>();
+    if (dbUser.avatarUrl) uploadcareCandidates.add(dbUser.avatarUrl);
+
+    try {
+      const [services, ideas, posts] = await Promise.all([
+        typeof (prisma.creatorService as any)?.findMany === "function"
+          ? prisma.creatorService.findMany({
+              where: { creatorId: userId },
+              select: { coverUrl: true },
+            })
+          : [],
+        typeof (prisma.idea as any)?.findMany === "function"
+          ? prisma.idea.findMany({
+              where: { ownerId: userId },
+              select: { coverImage: true, supportingMedia: true },
+            })
+          : [],
+        typeof (prisma.post as any)?.findMany === "function"
+          ? prisma.post.findMany({
+              where: { creatorId: userId },
+              select: {
+                media: { select: { fileUrl: true, storagePath: true, thumbnailUrl: true } },
+                poll: { select: { options: { select: { mediaUrl: true } } } },
+              },
+            })
+          : [],
+      ]);
+      for (const s of services) {
+        if (s?.coverUrl) uploadcareCandidates.add(s.coverUrl);
+      }
+      for (const idea of ideas) {
+        if (idea?.coverImage) uploadcareCandidates.add(idea.coverImage);
+        collectUploadcareUrlsFromValue(idea?.supportingMedia, uploadcareCandidates);
+      }
+      for (const post of posts) {
+        for (const m of post?.media || []) {
+          if (m?.fileUrl) uploadcareCandidates.add(m.fileUrl);
+          if (m?.storagePath) uploadcareCandidates.add(m.storagePath);
+          if (m?.thumbnailUrl) uploadcareCandidates.add(m.thumbnailUrl);
+        }
+        for (const opt of post?.poll?.options || []) {
+          if (opt?.mediaUrl) uploadcareCandidates.add(opt.mediaUrl);
+        }
+      }
+    } catch {
+      // Best-effort pre-collection of owned media references
+    }
 
     await prisma.$transaction(async (tx) => {
       // 1. Check user projects and handle solo vs collaborative projects
@@ -170,6 +222,12 @@ export async function DELETE(req: NextRequest) {
           soloProjectIds.push(p.id);
         } else {
           hasSharedProjects = true;
+        }
+      }
+
+      for (const p of userProjects) {
+        if (p.collaborators.length === 0) {
+          collectUploadcareUrlsFromValue((p as any).metadata, uploadcareCandidates);
         }
       }
 
@@ -279,6 +337,10 @@ export async function DELETE(req: NextRequest) {
         });
       }
     });
+
+    if (uploadcareCandidates.size > 0) {
+      await cleanupUnreferencedUploadcareFiles(uploadcareCandidates);
+    }
 
     return apiSuccess({
       message: "Account and associated personal data have been permanently deleted.",

@@ -32,6 +32,7 @@ import {
 } from "@/data/mockFeed";
 import { FeedAvatar } from "@/components/feed/FeedAvatar";
 import { createPost } from "@/lib/features/posts";
+import { uploadPublicFileToUploadcare } from "@/lib/uploadcare-client";
 import type { PostDetailItem } from "@/lib/features/posts";
 
 export type FunctionalPostType =
@@ -192,42 +193,20 @@ export function PostComposerModal({
           continue;
         }
 
-        // Request upload url from API
-        const res = await fetch("/api/posts/upload", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fileName: file.name,
-            mimeType: file.type || "application/octet-stream",
-            fileSize: file.size,
-          }),
+        const uploaded = await uploadPublicFileToUploadcare(file, {
+          kind: "media",
+          maxBytes: 50 * 1024 * 1024,
         });
-
-        const uploadData = await res.json();
-        if (!res.ok) {
-          throw new Error(uploadData.error?.message || "Failed to generate upload URL");
-        }
-
-        // Upload directly to storage URL
-        const uploadRes = await fetch(uploadData.data.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
-          body: file,
-        });
-
-        if (!uploadRes.ok) {
-          throw new Error(`Failed to upload ${file.name} to storage`);
-        }
 
         setUploadedMedia((prev) => [
           ...prev,
           {
             id: `media-${Date.now()}-${i}`,
-            storagePath: uploadData.data.storagePath,
-            fileUrl: uploadData.data.fileUrl,
-            fileName: file.name,
+            storagePath: uploaded.storagePath,
+            fileUrl: uploaded.url,
+            fileName: uploaded.fileName,
             mimeType: file.type || "image/jpeg",
-            fileSize: file.size,
+            fileSize: uploaded.fileSize,
           },
         ]);
       }

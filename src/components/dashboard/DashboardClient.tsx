@@ -30,7 +30,7 @@ import {
   BookingDetailModal,
   type PendingProjectUploads,
 } from "./DashboardModals";
-import { uploadProjectAsset } from "@/lib/features/assets";
+import { uploadPublicFileToUploadcare, type UploadcareUploadResult } from "@/lib/uploadcare-client";
 import { AlternativeTimeModal } from "./AlternativeTimeModal";
 import { BookingMessagingModal } from "./BookingMessagingModal";
 import { openIdeaMessenger, openBookingMessenger } from "@/lib/centralizedMessaging";
@@ -312,19 +312,21 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           latestServerProject = patchJson.data;
         }
 
-        // Step 2: Upload pending files directly to Supabase Storage
+        // Step 2: Upload pending public project media directly to Uploadcare
         if (hasPendingFiles) {
           const uploadedByTempId = new Map<
             string,
-            Awaited<ReturnType<typeof uploadProjectAsset>>
+            UploadcareUploadResult
           >();
 
           for (const [tempId, file] of Object.entries(pendingGallery)) {
-            const uploaded = await uploadProjectAsset(targetProjectId, file);
+            const uploaded = await uploadPublicFileToUploadcare(file, {
+              kind: file.type.startsWith("image/") ? "image" : "media",
+            });
             uploadedByTempId.set(tempId, uploaded);
           }
 
-          let nextCoverAssetId =
+          let nextCoverAssetId: string | null | undefined =
             typeof basePayload.coverAssetId === "string"
               ? basePayload.coverAssetId
               : undefined;
@@ -336,12 +338,11 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
               : undefined;
             const uploadedCover =
               matchedTempUpload ||
-              (await uploadProjectAsset(
-                targetProjectId,
-                pendingUploads.coverFile
-              ));
-            nextCoverAssetId = uploadedCover.id;
-            nextCoverUrl = uploadedCover.downloadUrl || null;
+              (await uploadPublicFileToUploadcare(pendingUploads.coverFile, {
+                kind: "image",
+              }));
+            nextCoverAssetId = null;
+            nextCoverUrl = uploadedCover.url || null;
           }
 
           const finalGallery = (proj.galleryAssets || [])
@@ -349,14 +350,14 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
               const uploaded = uploadedByTempId.get(item.id);
               if (uploaded) {
                 return {
-                  id: uploaded.id,
-                  assetId: uploaded.id,
+                  id: `uc-${uploaded.uuid}`,
                   mediaType: item.mediaType,
                   fileName: uploaded.fileName,
                   fileSize: uploaded.fileSize,
                   mimeType: uploaded.mimeType,
-                  mediaUrl: uploaded.downloadUrl || undefined,
-                  downloadUrl: uploaded.downloadUrl || undefined,
+                  mediaUrl: uploaded.url,
+                  downloadUrl: uploaded.url,
+                  posterUrl: item.mediaType === "image" ? uploaded.url : item.posterUrl,
                   caption: item.caption,
                   isCover: item.isCover || (pendingUploads?.coverPendingTempId ? item.id === pendingUploads.coverPendingTempId : false),
                   order: idx,

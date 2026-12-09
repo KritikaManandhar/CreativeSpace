@@ -5,6 +5,7 @@ import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { UpdatePostSchema } from "@/lib/validations/post";
 import { canViewPost, canModifyPost } from "@/lib/post-auth";
 import { fetchFullPostDetails } from "@/lib/post-service";
+import { cleanupUnreferencedUploadcareFiles } from "@/lib/uploadcare";
 import { PostStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -131,7 +132,13 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
 
     const post = await prisma.post.findUnique({
       where: { id: params.id },
-      select: { id: true, creatorId: true, projectId: true },
+      select: {
+        id: true,
+        creatorId: true,
+        projectId: true,
+        media: { select: { fileUrl: true, storagePath: true, thumbnailUrl: true } },
+        poll: { select: { options: { select: { mediaUrl: true } } } },
+      },
     });
 
     if (!post) {
@@ -142,10 +149,22 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       return apiError("FORBIDDEN", "Only the author can delete this post", 403);
     }
 
+    const mediaCandidates: Array<string | null | undefined> = [];
+    for (const m of post.media || []) {
+      mediaCandidates.push(m.fileUrl, m.storagePath, m.thumbnailUrl);
+    }
+    for (const opt of post.poll?.options || []) {
+      mediaCandidates.push(opt.mediaUrl);
+    }
+
     // Delete post - leaves any linked Project or Idea intact
     await prisma.post.delete({
       where: { id: params.id },
     });
+
+    if (mediaCandidates.length > 0) {
+      await cleanupUnreferencedUploadcareFiles(mediaCandidates);
+    }
 
     return apiSuccess({ deleted: true, id: params.id });
   } catch (error) {

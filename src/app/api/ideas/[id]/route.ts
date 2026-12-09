@@ -6,6 +6,10 @@ import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { canUserViewIdea, logIdeaActivity } from "@/lib/ideas";
 import { consolidateIdeaRoles } from "@/lib/idea-roles";
 import {
+  cleanupUnreferencedUploadcareFiles,
+  collectUploadcareUrlsFromValue,
+} from "@/lib/uploadcare";
+import {
   IdeaActivityAction,
   IdeaApplicationStatus,
   IdeaInvitationStatus,
@@ -245,7 +249,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     const existing = await prisma.idea.findUnique({
       where: { id },
-      select: { ownerId: true, status: true },
+      select: {
+        ownerId: true,
+        status: true,
+        coverImage: true,
+        supportingMedia: true,
+      },
     });
 
     if (!existing) {
@@ -279,6 +288,13 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       updatedFields: Object.keys(validated),
     });
 
+    if (validated.coverImage !== undefined || validated.supportingMedia !== undefined) {
+      await cleanupUnreferencedUploadcareFiles([
+        existing.coverImage,
+        ...Array.from(collectUploadcareUrlsFromValue(existing.supportingMedia)),
+      ]);
+    }
+
     return apiSuccess(updated);
   } catch (err) {
     return handleApiError(err);
@@ -296,7 +312,12 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     const existing = await prisma.idea.findUnique({
       where: { id },
-      select: { ownerId: true, status: true },
+      select: {
+        ownerId: true,
+        status: true,
+        coverImage: true,
+        supportingMedia: true,
+      },
     });
 
     if (!existing) {
@@ -316,6 +337,11 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     await prisma.idea.delete({ where: { id } });
+
+    await cleanupUnreferencedUploadcareFiles([
+      existing.coverImage,
+      ...Array.from(collectUploadcareUrlsFromValue(existing.supportingMedia)),
+    ]);
 
     return apiSuccess({ deleted: true });
   } catch (err) {

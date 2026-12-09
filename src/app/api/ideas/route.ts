@@ -98,6 +98,8 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    const includeParticipants = filterMine || filterParticipating;
+
     const [total, ideas] = await Promise.all([
       prisma.idea.count({ where }),
       prisma.idea.findMany({
@@ -122,6 +124,34 @@ export async function GET(req: NextRequest) {
               },
             },
           },
+          ...(includeParticipants
+            ? {
+                participants: {
+                  where: { status: IdeaParticipantStatus.Active },
+                  include: {
+                    user: {
+                      select: {
+                        id: true,
+                        username: true,
+                        displayName: true,
+                        avatarUrl: true,
+                      },
+                    },
+                    role: {
+                      select: {
+                        id: true,
+                        title: true,
+                        responsibilities: true,
+                        compensationType: true,
+                        compensationAmount: true,
+                        compensationCurrency: true,
+                      },
+                    },
+                  },
+                  orderBy: { joinedAt: "asc" as const },
+                },
+              }
+            : {}),
           _count: {
             select: {
               participants: {
@@ -157,6 +187,26 @@ export async function GET(req: NextRequest) {
         }))
       );
 
+      const rawParticipants = Array.isArray((idea as any).participants)
+        ? (idea as any).participants
+        : undefined;
+
+      const participants = rawParticipants
+        ? rawParticipants.map((p: any) => ({
+            id: p.id,
+            userId: p.userId,
+            roleId: p.roleId,
+            roleTitle: p.role?.title || "Collaborator",
+            joinedAt: p.joinedAt,
+            user: p.user,
+          }))
+        : undefined;
+
+      const myParticipantRecord =
+        filterParticipating && user && rawParticipants
+          ? rawParticipants.find((p: any) => p.userId === user.id)
+          : undefined;
+
       return {
         id: idea.id,
         title: idea.title,
@@ -170,6 +220,22 @@ export async function GET(req: NextRequest) {
         updatedAt: idea.updatedAt,
         owner: idea.owner,
         roles: consolidatedRoles,
+        ...(participants !== undefined ? { participants } : {}),
+        ...(myParticipantRecord
+          ? {
+              myParticipation: {
+                roleId: myParticipantRecord.roleId,
+                roleTitle: myParticipantRecord.role?.title || "Accepted Collaborator",
+                responsibilities: myParticipantRecord.role?.responsibilities ?? null,
+                compensationType: myParticipantRecord.role?.compensationType,
+                compensationAmount: myParticipantRecord.role?.compensationAmount
+                  ? Number(myParticipantRecord.role.compensationAmount)
+                  : null,
+                compensationCurrency: myParticipantRecord.role?.compensationCurrency,
+                joinedAt: myParticipantRecord.joinedAt,
+              },
+            }
+          : {}),
         totalRolesNeeded: consolidatedRoles.reduce((acc, r) => acc + r.quantityNeeded, 0),
         totalParticipantsCount: idea._count.participants,
         pendingApplicationsCount: idea._count.applications,

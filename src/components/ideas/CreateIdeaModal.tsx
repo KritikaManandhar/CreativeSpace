@@ -26,6 +26,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
+import { uploadPublicFileToUploadcare, isUploadcareCdnUrl } from "@/lib/uploadcare-client";
 
 export const IDEA_CATEGORIES = [
   "Visual Arts",
@@ -100,6 +101,7 @@ export function CreateIdeaModal({
   const [coverPreviewError, setCoverPreviewError] = useState(false);
   const [coverUploadError, setCoverUploadError] = useState<string | null>(null);
   const [coverFileName, setCoverFileName] = useState<string | null>(null);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step 2: Collaborator Roles
@@ -152,36 +154,29 @@ export function CreateIdeaModal({
     setError(null);
   };
 
-  const MAX_COVER_UPLOAD_BYTES = 5 * 1024 * 1024;
-
-  const handleCoverFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCoverFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
-      setCoverUploadError("Please select a PNG, JPG, GIF, WebP, or AVIF image file.");
-      return;
+    setIsUploadingCover(true);
+    setCoverUploadError(null);
+    try {
+      const uploaded = await uploadPublicFileToUploadcare(file, {
+        kind: "image",
+        maxBytes: 10 * 1024 * 1024,
+      });
+      setCoverImage(uploaded.url);
+      setCoverFileName(file.name);
+      setCoverPreviewError(false);
+      setCoverUploadError(null);
+    } catch (err: any) {
+      setCoverUploadError(
+        err?.message || "Failed to upload cover image. Please select a PNG, JPG, GIF, WebP, or AVIF file."
+      );
+    } finally {
+      setIsUploadingCover(false);
     }
-
-    if (file.size > MAX_COVER_UPLOAD_BYTES) {
-      setCoverUploadError("Cover image must be 5 MB or smaller.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCoverImage(reader.result);
-        setCoverFileName(file.name);
-        setCoverPreviewError(false);
-        setCoverUploadError(null);
-      }
-    };
-    reader.onerror = () => {
-      setCoverUploadError("Could not read the selected image file.");
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleAddRole = () => {
@@ -545,11 +540,22 @@ export function CreateIdeaModal({
                     />
                     <button
                       type="button"
+                      disabled={isUploadingCover || submitting}
                       onClick={() => coverFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-white px-3 py-1 text-[11.5px] font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors shadow-sm"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-white px-3 py-1 text-[11.5px] font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors shadow-sm disabled:opacity-50"
                     >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>{coverImage.startsWith("data:") ? "Replace Upload" : "Upload Image"}</span>
+                      {isUploadingCover ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {isUploadingCover
+                          ? "Uploading..."
+                          : coverImage.startsWith("data:") || isUploadcareCdnUrl(coverImage)
+                          ? "Replace Upload"
+                          : "Upload Image"}
+                      </span>
                     </button>
                     {coverImage && (
                       <button
@@ -568,7 +574,7 @@ export function CreateIdeaModal({
                   </div>
                 </div>
 
-                {coverImage.startsWith("data:") ? (
+                {coverImage.startsWith("data:") || (Boolean(coverFileName) && isUploadcareCdnUrl(coverImage)) ? (
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-[#203B35]/15 bg-white px-3.5 py-2 text-xs text-[#203B35]">
                     <div className="flex items-center gap-2 min-w-0">
                       <Check className="h-3.5 w-3.5 shrink-0 text-[#2E7D5B]" />
@@ -630,7 +636,7 @@ export function CreateIdeaModal({
                   )
                 ) : (
                   <p className="text-[11px] text-[#5D635F]">
-                    Upload a PNG/JPG/WebP/GIF (max 5 MB) or paste an image URL — otherwise CreativeSpace displays curated {category} artwork.
+                    Upload a PNG/JPG/WebP/GIF (max 10 MB) or paste an image URL — otherwise CreativeSpace displays curated {category} artwork.
                   </p>
                 )}
               </div>

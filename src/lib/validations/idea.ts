@@ -23,6 +23,35 @@ export const CreateIdeaRoleInputSchema = z.object({
   compensationRateType: z.nativeEnum(IdeaCompensationRateType).default(IdeaCompensationRateType.PerPerson),
 });
 
+const isValidCoverImage = (val: string): boolean => {
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("data:image/")) {
+    return !trimmed.toLowerCase().startsWith("data:image/svg+xml");
+  }
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.includes("..") &&
+    !/\s/.test(trimmed)
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const coverImageSchema = z
+  .string()
+  .refine(isValidCoverImage, "Invalid cover image URL")
+  .optional()
+  .nullable()
+  .or(z.literal(""));
+
 export const CreateIdeaSchema = z.object({
   title: z
     .string()
@@ -34,7 +63,7 @@ export const CreateIdeaSchema = z.object({
     .max(5000, "Description cannot exceed 5000 characters"),
   category: z.string().min(1, "Category is required"),
   objectives: z.string().max(3000, "Objectives cannot exceed 3000 characters").optional().nullable(),
-  coverImage: z.string().url("Invalid cover image URL").optional().nullable().or(z.literal("")),
+  coverImage: coverImageSchema,
   supportingMedia: z.array(z.string().url()).optional().default([]),
   guidelines: z.string().max(3000, "Participation guidelines cannot exceed 3000 characters").optional().nullable(),
   status: z.nativeEnum(IdeaStatus).default(IdeaStatus.Draft),
@@ -54,7 +83,7 @@ export const UpdateIdeaSchema = z.object({
     .optional(),
   category: z.string().min(1, "Category is required").optional(),
   objectives: z.string().max(3000, "Objectives cannot exceed 3000 characters").optional().nullable(),
-  coverImage: z.string().url("Invalid cover image URL").optional().nullable().or(z.literal("")),
+  coverImage: coverImageSchema,
   supportingMedia: z.array(z.string().url()).optional(),
   guidelines: z.string().max(3000, "Participation guidelines cannot exceed 3000 characters").optional().nullable(),
   status: z.nativeEnum(IdeaStatus).optional(),

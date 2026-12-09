@@ -13,7 +13,6 @@ import {
   Search,
   Filter,
   Briefcase,
-  ExternalLink,
   MessageSquare,
   AlertCircle,
   MoreVertical,
@@ -30,10 +29,11 @@ import {
   ChevronDown,
   XCircle,
   ShieldAlert,
+  Pencil,
 } from "lucide-react";
 import type { DashboardIdeaItem } from "@/data/mockDashboard";
 import { CreateIdeaModal } from "@/components/ideas/CreateIdeaModal";
-import { ManageIdeaModal, ManageIdeaData } from "@/components/ideas/ManageIdeaModal";
+import { EditIdeaModal, EditIdeaData } from "@/components/ideas/EditIdeaModal";
 import { JoinedIdeaCollaboratorModal } from "@/components/ideas/JoinedIdeaCollaboratorModal";
 import { ReviewApplicationModal, ApplicationDetailData } from "@/components/ideas/ReviewApplicationModal";
 import {
@@ -112,7 +112,7 @@ export function IdeasCollaborationsSection({
 
   // Modals state
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [managingIdea, setManagingIdea] = useState<ManageIdeaData | null>(null);
+  const [editingIdea, setEditingIdea] = useState<EditIdeaData | null>(null);
   const [selectedJoinedIdea, setSelectedJoinedIdea] = useState<any | null>(null);
   const [reviewingApp, setReviewingApp] = useState<ApplicationDetailData | null>(null);
 
@@ -128,6 +128,7 @@ export function IdeasCollaborationsSection({
   });
   const [loading, setLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [failedCoverKeys, setFailedCoverKeys] = useState<Record<string, boolean>>({});
 
   // Fetch real data on mount
   useEffect(() => {
@@ -138,9 +139,9 @@ export function IdeasCollaborationsSection({
     setLoading(true);
     try {
       const [resMine, resParticipating, resRequests] = await Promise.all([
-        fetch("/api/ideas?mine=true"),
-        fetch("/api/ideas?participating=true"),
-        fetch("/api/ideas/requests"),
+        fetch("/api/ideas?mine=true", { cache: "no-store" }),
+        fetch("/api/ideas?participating=true", { cache: "no-store" }),
+        fetch("/api/ideas/requests", { cache: "no-store" }),
       ]);
 
       if (resMine.ok) {
@@ -559,12 +560,24 @@ export function IdeasCollaborationsSection({
                     className="group flex flex-col justify-between rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] overflow-hidden shadow-sm hover:border-[#203B35]/25 hover:shadow-md transition-all duration-200"
                   >
                     {/* Top Cover / Visual Placeholder */}
-                    <div className="relative h-36 w-full overflow-hidden bg-[#1E2E2A]">
-                      {idea.coverImage ? (
+                    {(() => {
+                      const coverSrc =
+                        typeof (idea.coverImage || idea.coverUrl) === "string"
+                          ? (idea.coverImage || idea.coverUrl).trim()
+                          : "";
+                      const coverKey = `${idea.id}:${coverSrc}`;
+                      const showCover = Boolean(coverSrc) && !failedCoverKeys[coverKey];
+                      return (
+                    <div className="relative h-36 w-full shrink-0 overflow-hidden bg-[#1E2E2A]">
+                      {showCover ? (
                         <img
-                          src={idea.coverImage}
+                          key={coverSrc}
+                          src={coverSrc}
                           alt={idea.title}
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          className="block h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          onError={() =>
+                            setFailedCoverKeys((prev) => ({ ...prev, [coverKey]: true }))
+                          }
                         />
                       ) : (
                         <div
@@ -603,6 +616,8 @@ export function IdeasCollaborationsSection({
                         )}
                       </div>
                     </div>
+                      );
+                    })()}
 
                     {/* Content Section */}
                     <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
@@ -687,7 +702,7 @@ export function IdeasCollaborationsSection({
                         <button
                           type="button"
                           onClick={() => {
-                            setManagingIdea({
+                            setEditingIdea({
                               ...idea,
                               participants: idea.participants || [],
                               pendingApplicationsCount: idea.pendingApplicationsCount || 0,
@@ -696,8 +711,8 @@ export function IdeasCollaborationsSection({
                           }}
                           className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm"
                         >
-                          <span>Manage Idea</span>
-                          <ArrowRight className="h-3 w-3" />
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
                         </button>
 
                         <div className="flex items-center gap-1.5">
@@ -712,16 +727,7 @@ export function IdeasCollaborationsSection({
                               <span>Team Chat</span>
                             </button>
                           )}
-                          {!isDraft && (
-                            <Link
-                              href={`/ideas/${idea.id}`}
-                              target="_blank"
-                              className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#203B35] hover:bg-[#EFECE2] transition-colors"
-                            >
-                              <span>View Public</span>
-                              <ExternalLink className="h-3 w-3" />
-                            </Link>
-                          )}
+
                         </div>
                       </div>
                     </div>
@@ -767,12 +773,24 @@ export function IdeasCollaborationsSection({
                     className="group flex flex-col justify-between rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] overflow-hidden shadow-sm hover:border-[#203B35]/25 hover:shadow-md transition-all duration-200"
                   >
                     {/* Top Cover / Placeholder */}
-                    <div className="relative h-36 w-full overflow-hidden bg-[#1E2E2A]">
-                      {idea.coverImage ? (
+                    {(() => {
+                      const coverSrc =
+                        typeof (idea.coverImage || idea.coverUrl) === "string"
+                          ? (idea.coverImage || idea.coverUrl).trim()
+                          : "";
+                      const coverKey = `${idea.id}:${coverSrc}`;
+                      const showCover = Boolean(coverSrc) && !failedCoverKeys[coverKey];
+                      return (
+                    <div className="relative h-36 w-full shrink-0 overflow-hidden bg-[#1E2E2A]">
+                      {showCover ? (
                         <img
-                          src={idea.coverImage}
+                          key={coverSrc}
+                          src={coverSrc}
                           alt={idea.title}
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          className="block h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          onError={() =>
+                            setFailedCoverKeys((prev) => ({ ...prev, [coverKey]: true }))
+                          }
                         />
                       ) : (
                         <div
@@ -795,6 +813,8 @@ export function IdeasCollaborationsSection({
                         </span>
                       </div>
                     </div>
+                      );
+                    })()}
 
                     {/* Content Section */}
                     <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
@@ -1326,27 +1346,33 @@ export function IdeasCollaborationsSection({
         onSuccess={handleIdeaCreated}
       />
 
-      {/* Owner Manage Idea Modal */}
-      <ManageIdeaModal
-        idea={managingIdea}
-        isOpen={!!managingIdea}
-        onClose={() => setManagingIdea(null)}
+      {/* Owner Edit Idea Modal */}
+      <EditIdeaModal
+        idea={editingIdea}
+        isOpen={!!editingIdea}
+        onClose={() => setEditingIdea(null)}
         onUpdateIdea={(updated) => {
-          setManagingIdea(updated);
+          setEditingIdea(updated);
+          setFailedCoverKeys((prev) => {
+            const next = { ...prev };
+            for (const key of Object.keys(next)) {
+              if (key.startsWith(`${updated.id}:`)) {
+                delete next[key];
+              }
+            }
+            return next;
+          });
           setOwnedIdeas((prev) =>
-            prev.map((i) => (i.id === updated.id ? { ...i, ...updated } : i))
+            prev.map((i) =>
+              i.id === updated.id
+                ? {
+                    ...i,
+                    ...updated,
+                    coverImage: updated.coverImage ?? null,
+                  }
+                : i
+            )
           );
-        }}
-        onReviewApplication={(app) => {
-          setManagingIdea(null);
-          setReviewingApp(app);
-        }}
-        onOpenChat={(userId, username) => {
-          if (managingIdea) {
-            openIdeaMessenger(managingIdea.id, managingIdea.title);
-          } else {
-            openCentralizedMessenger({ sourceType: "idea", recordId: userId });
-          }
         }}
       />
 

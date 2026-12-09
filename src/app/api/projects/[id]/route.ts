@@ -8,6 +8,10 @@ import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { recordCommunityActivity } from "@/lib/activity";
 import { storageService } from "@/lib/storage";
 import {
+  cleanupUnreferencedUploadcareFiles,
+  collectUploadcareUrlsFromValue,
+} from "@/lib/uploadcare";
+import {
   buildSanitizedProjectMetadata,
   hydrateProjectMediaForViewer,
   resolveProjectPublicationAndVisibility,
@@ -276,6 +280,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const oldUploadcareUrls = collectUploadcareUrlsFromValue((existingRecord as any)?.metadata);
+
     const updated = await prisma.$transaction(async (tx) => {
       const p = await tx.project.update({
         where: { id: projectId },
@@ -378,6 +384,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       },
     });
 
+    if (oldUploadcareUrls.size > 0) {
+      await cleanupUnreferencedUploadcareFiles(oldUploadcareUrls);
+    }
+
     const hydrated = await hydrateProjectMediaForViewer(fullUpdated || updated, {
       isMember: true,
     });
@@ -417,14 +427,30 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Collect Supabase Storage object paths before cascading DB deletion
+    // Collect Supabase Storage paths & Uploadcare URLs before cascading DB deletion
     let storagePaths: string[] = [];
+    const uploadcareCandidates = new Set<string>();
+    if (typeof (prisma.project as any)?.findUnique === "function") {
+      try {
+        const projRow = await prisma.project.findUnique({
+          where: { id: projectId },
+          select: { metadata: true },
+        });
+        collectUploadcareUrlsFromValue(projRow?.metadata, uploadcareCandidates);
+      } catch {
+        // Mock fallback
+      }
+    }
     if (typeof (prisma.asset as any)?.findMany === "function") {
       try {
         const assets = await prisma.asset.findMany({
           where: { projectId },
-          select: { storagePath: true },
+          select: { storagePath: true, thumbnailPath: true },
         });
+        for (const a of assets) {
+          if (a?.storagePath) uploadcareCandidates.add(a.storagePath);
+          if (a?.thumbnailPath) uploadcareCandidates.add(a.thumbnailPath);
+        }
         storagePaths = assets
           .map((a: any) => a?.storagePath)
           .filter((p: unknown): p is string => typeof p === "string" && p.length > 0);
@@ -453,6 +479,9 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       await Promise.allSettled(
         storagePaths.map((storagePath) => storageService.deleteObject(storagePath))
       );
+    }
+    if (uploadcareCandidates.size > 0) {
+      await cleanupUnreferencedUploadcareFiles(uploadcareCandidates);
     }
 
     return apiSuccess({ message: "Project deleted successfully" });
