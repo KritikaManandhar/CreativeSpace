@@ -8,7 +8,6 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  Feather,
   Layers,
   Lightbulb,
   X,
@@ -19,13 +18,10 @@ import { WelcomeOverviewSection } from "./WelcomeOverviewSection";
 import { MyProjectsSection } from "./MyProjectsSection";
 import { MyServicesSection } from "./MyServicesSection";
 import { BookingsSection } from "./BookingsSection";
-import { MyPostsSection } from "./MyPostsSection";
-import { AddPostVersionModal } from "./AddPostVersionModal";
 import { IdeasCollaborationsSection } from "./IdeasCollaborationsSection";
 import { RecentActivitySection } from "./RecentActivitySection";
 import {
   CreateProjectModal,
-  PublishPostModal,
   CreateServiceModal,
   BookingDetailModal,
   type PendingProjectUploads,
@@ -53,24 +49,21 @@ import {
   isUuid,
   mapApiServiceToProfileService,
   mapDbProjectToProfileProject,
-  mapPostKindToPostType,
   mapProfileProjectToApiPayload,
 } from "@/lib/dashboard-mappers";
 import {
   INITIAL_DASHBOARD_IDEAS,
   INITIAL_DASHBOARD_ACTIVITY,
   INITIAL_DASHBOARD_SERVICES,
-  INITIAL_DASHBOARD_POSTS,
   type DashboardIdeaItem,
   type DashboardActivityItem,
 } from "@/data/mockDashboard";
-import type { ProfileProjectItem, ProfileServiceItem, ProfilePostItem } from "@/data/mockProfiles";
+import type { ProfileProjectItem, ProfileServiceItem } from "@/data/mockProfiles";
 
 export type DashboardSectionTab =
   | "projects"
   | "services"
   | "bookings"
-  | "posts"
   | "ideas"
   | "activity";
 
@@ -116,8 +109,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   );
   const [ideas, setIdeas] = useState<DashboardIdeaItem[]>(INITIAL_DASHBOARD_IDEAS);
   const [ideasCount, setIdeasCount] = useState<number>(0);
-  const [posts, setPosts] = useState<ProfilePostItem[]>(INITIAL_DASHBOARD_POSTS);
-  const [editingPost, setEditingPost] = useState<any | null>(null);
   const [activity, setActivity] = useState<DashboardActivityItem[]>(INITIAL_DASHBOARD_ACTIVITY);
 
   // Active view tab
@@ -125,7 +116,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
 
   // Modals state
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [publishPostOpen, setPublishPostOpen] = useState(false);
   const [createServiceOpen, setCreateServiceOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<UnifiedBookingItem | null>(null);
   const [alternativeModalData, setAlternativeModalData] = useState<{
@@ -133,7 +123,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     actorRole: "creator" | "client";
   } | null>(null);
   const [messagingBooking, setMessagingBooking] = useState<UnifiedBookingItem | null>(null);
-  const [addVersionPostId, setAddVersionPostId] = useState<string | null>(null);
 
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -181,9 +170,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
         setBookings(payload.bookings);
         saveStoredBookings(payload.bookings);
       }
-      if (Array.isArray(payload.posts)) {
-        setPosts(payload.posts);
-      }
       if (Array.isArray(payload.activity)) {
         setActivity(payload.activity);
       }
@@ -227,26 +213,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       // ignore network error
     }
   }, [isAuthenticated]);
-
-  const refreshPostsFromApi = useCallback(async () => {
-    const uid = currentUser?.id;
-    if (!uid) return;
-    try {
-      const [pubRes, draftRes] = await Promise.all([
-        fetch(`/api/posts?creatorId=${uid}&status=Published`, { cache: "no-store" }),
-        fetch(`/api/posts?creatorId=${uid}&status=Draft`, { cache: "no-store" }),
-      ]);
-      const pubJson = await pubRes.json();
-      const draftJson = await draftRes.json();
-      const combined = [
-        ...(draftJson.data?.posts || []),
-        ...(pubJson.data?.posts || []),
-      ];
-      setPosts(combined);
-    } catch {
-      // Fallback
-    }
-  }, [currentUser?.id]);
 
   // =========================================================================
   // Handlers for Projects
@@ -1204,108 +1170,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
   };
 
   // =========================================================================
-  // Handlers for Posts
-  // =========================================================================
-  const handlePublishOrUpdatePost = async (newPost: Partial<ProfilePostItem>) => {
-    if (isAuthenticated) {
-      try {
-        const isExisting = Boolean(newPost.id && isUuid(newPost.id));
-        const bodyPayload = {
-          title:
-            newPost.title?.trim() ||
-            newPost.content?.trim().slice(0, 80) ||
-            "Studio Note",
-          description: newPost.content?.trim() || "",
-          type: mapPostKindToPostType(newPost.kind),
-          status: newPost.status === "Draft" ? "Draft" : "Published",
-          visibility: "Public",
-          feedbackRequested: newPost.kind === "Critique Request",
-          projectId: isUuid(newPost.projectRef?.id)
-            ? newPost.projectRef!.id
-            : null,
-          tags: Array.isArray(newPost.tags) ? newPost.tags : [],
-        };
-
-        const res = await fetch(
-          isExisting ? `/api/posts/${newPost.id}` : "/api/posts",
-          {
-            method: isExisting ? "PATCH" : "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(bodyPayload),
-          }
-        );
-        const json = await res.json();
-        if (!res.ok) {
-          showToast("Post Error", json?.error?.message || "Failed to save post.");
-          return;
-        }
-
-        const saved = json.data;
-        setPosts((prev) =>
-          isExisting
-            ? prev.map((p) => (p.id === saved.id ? saved : p))
-            : [saved, ...prev]
-        );
-        showToast(
-          bodyPayload.status === "Draft"
-            ? "Draft Saved"
-            : isExisting
-            ? "Post Updated"
-            : "Post Published",
-          bodyPayload.status === "Draft"
-            ? "Your draft has been saved to your dashboard."
-            : "Your studio update is now live on the Community Feed."
-        );
-        refreshDashboard();
-        return;
-      } catch {
-        showToast("Error", "Network error saving post.");
-        return;
-      }
-    }
-
-    const created = newPost as ProfilePostItem;
-    setPosts((prev) => [created, ...prev]);
-    showToast("Post Published", "Your studio update has been added.");
-  };
-
-  const handlePublishDraft = async (postId: string) => {
-    try {
-      const res = await fetch(`/api/posts/${postId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "Published" }),
-      });
-      if (res.ok) {
-        setPosts((prev) =>
-          prev.map((p) => (p.id === postId ? { ...p, status: "Published" } : p))
-        );
-        showToast("Draft Published", "Your post is now published to the Community Feed.");
-        refreshDashboard();
-      } else {
-        showToast("Error", "Failed to publish draft.");
-      }
-    } catch {
-      showToast("Error", "Failed to publish draft.");
-    }
-  };
-
-  const handleDeletePost = async (postId: string) => {
-    try {
-      const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
-      if (res.ok || !isUuid(postId)) {
-        setPosts((prev) => prev.filter((p) => p.id !== postId));
-        showToast("Post Removed", "The post has been deleted from your studio.");
-        refreshDashboard();
-      } else {
-        showToast("Error", "Failed to delete post.");
-      }
-    } catch {
-      showToast("Error", "Failed to delete post.");
-    }
-  };
-
-  // =========================================================================
   // Handlers for Ideas & Collaborations
   // =========================================================================
   const handleAdvanceIdeaStage = (ideaId: string) => {
@@ -1364,7 +1228,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       sectionId === "projects" ||
       sectionId === "services" ||
       sectionId === "bookings" ||
-      sectionId === "posts" ||
       sectionId === "ideas" ||
       sectionId === "activity"
     ) {
@@ -1403,12 +1266,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
       count: bookings.length,
     },
     {
-      id: "posts",
-      label: "My Posts",
-      icon: Feather,
-      count: posts.length,
-    },
-    {
       id: "ideas",
       label: "Ideas & Collabs",
       icon: Lightbulb,
@@ -1426,13 +1283,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen w-full bg-[#F6F3EB] text-[#282B2A] selection:bg-[#203B35] selection:text-[#F6F3EB] overflow-x-clip flex flex-col justify-between">
         {/* Platform Navigation Bar */}
-        <AuthenticatedNavbar
-          activeNav="dashboard"
-          onCreatePost={() => {
-            setEditingPost(null);
-            setPublishPostOpen(true);
-          }}
-        />
+        <AuthenticatedNavbar activeNav="dashboard" />
 
         {/* Main Dashboard Workspace */}
         <main className="relative z-10 mx-auto w-full max-w-[1320px] px-4 sm:px-8 lg:px-12 py-7 sm:py-10 space-y-10 sm:space-y-12">
@@ -1443,7 +1294,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
             services={services}
             bookings={bookings}
             ideas={ideas}
-            posts={posts}
             onNavigateSection={handleNavigateSection}
           />
 
@@ -1546,24 +1396,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
             />
           )}
 
-          {/* Section 5: My Posts */}
-          {activeTab === "posts" && (
-            <MyPostsSection
-              posts={posts}
-              onPublishPost={() => {
-                setEditingPost(null);
-                setPublishPostOpen(true);
-              }}
-              onDeletePost={handleDeletePost}
-              onPublishDraft={handlePublishDraft}
-              onAddVersion={(postId) => setAddVersionPostId(postId)}
-              onEditPost={(p) => {
-                setEditingPost(p);
-                setPublishPostOpen(true);
-              }}
-            />
-          )}
-
           {/* Section 6: Ideas & Collaborations */}
           {activeTab === "ideas" && (
             <IdeasCollaborationsSection
@@ -1593,17 +1425,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           onSubmit={handleCreateOrUpdateProject}
           onDelete={handleDeleteProject}
           initialProject={editingProject}
-        />
-
-        <PublishPostModal
-          isOpen={publishPostOpen}
-          onClose={() => {
-            setPublishPostOpen(false);
-            setEditingPost(null);
-          }}
-          onSubmit={handlePublishOrUpdatePost}
-          availableProjects={projects}
-          initialPost={editingPost}
         />
 
         <CreateServiceModal
@@ -1650,20 +1471,6 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
           onClose={() => setMessagingBooking(null)}
           onSendMessage={handleSendMessage}
         />
-
-        {addVersionPostId && (
-          <AddPostVersionModal
-            isOpen={Boolean(addVersionPostId)}
-            postId={addVersionPostId}
-            postTitle={posts.find((p) => p.id === addVersionPostId)?.title}
-            onClose={() => setAddVersionPostId(null)}
-            onVersionAdded={() => {
-              showToast("Version Added", "New version has been saved to your post.");
-              refreshPostsFromApi();
-              refreshDashboard();
-            }}
-          />
-        )}
 
         {/* Floating Toast Notification Container */}
         <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none">

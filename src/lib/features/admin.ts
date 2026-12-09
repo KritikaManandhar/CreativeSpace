@@ -63,7 +63,6 @@ export interface AdminOverviewDeltas {
   prevNewContent: number;
   newIdeas: number;
   newProjects: number;
-  newPosts: number;
   newServices: number;
   newBookings: number;
   prevNewBookings: number;
@@ -86,7 +85,6 @@ export interface AdminOverviewStats {
   newUsersLast30Days: number;
   totalIdeas: number;
   totalProjects: number;
-  totalPosts: number;
   totalServices: number;
   activeServices: number;
   totalBookings: number;
@@ -116,7 +114,6 @@ export interface ContentGrowthPoint {
   label: string;
   ideas: number;
   projects: number;
-  posts: number;
   services: number;
   total: number;
 }
@@ -153,7 +150,6 @@ export interface AdminUserRecord {
   _count?: {
     createdProjects: number;
     createdIdeas: number;
-    createdPosts: number;
     creatorServices: number;
     bookingsAsClient: number;
     bookingsAsCreator: number;
@@ -321,12 +317,10 @@ export async function fetchAdminContent(q?: string) {
     summary: {
       totalIdeas: number;
       totalProjects: number;
-      totalPosts: number;
       totalServices: number;
     };
     ideas: any[];
     projects: any[];
-    posts: any[];
     services: any[];
   }>(res, "Failed to load platform content");
 }

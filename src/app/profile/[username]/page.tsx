@@ -191,7 +191,7 @@ async function loadPublicProfilePortfolio(
           .map((d) => d.trim())
       : [];
 
-    const [foundProjects, foundPosts, collaborationsCount, foundIdeas, foundServices] = await Promise.all([
+    const [foundProjects, collaborationsCount, foundIdeas, foundServices] = await Promise.all([
       prisma.project.findMany({
         where: {
           creatorId: user.id,
@@ -257,55 +257,6 @@ async function loadPublicProfilePortfolio(
           likes: viewer?.id
             ? { where: { userId: viewer.id }, select: { id: true } }
             : false,
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-            prisma.post.findMany({
-        where: {
-          creatorId: user.id,
-          ...(isOwner
-            ? {}
-            : {
-                status: "Published",
-                visibility: isFollowing
-                  ? { in: ["Public", "FollowersOnly"] }
-                  : "Public",
-              }),
-        },
-        include: {
-          versions: {
-            orderBy: { versionNumber: "desc" },
-            include: { media: { orderBy: { order: "asc" } } },
-          },
-          media: {
-            orderBy: { order: "asc" },
-          },
-          tags: {
-            include: { tag: true },
-          },
-          project: {
-            select: { id: true, title: true },
-          },
-          comments: {
-            include: {
-              author: {
-                select: {
-                  id: true,
-                  username: true,
-                  displayName: true,
-                  avatarUrl: true,
-                },
-              },
-            },
-            take: 10,
-            orderBy: { createdAt: "desc" },
-          },
-          likes: viewer?.id
-            ? { where: { userId: viewer.id }, select: { id: true } }
-            : false,
-          _count: {
-            select: { likes: true, comments: true },
-          },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -499,56 +450,6 @@ async function loadPublicProfilePortfolio(
         })
     );
 
-        const mapPostTypeToKind = (type: string) => {
-      switch (type) {
-        case "WorkInProgress": return "Process Log";
-        case "WorkShowcase": return "Milestone";
-        case "BehindTheScenes": return "Process Log";
-        case "ProjectUpdate": return "Milestone";
-        case "CollaborationCall": return "Critique Request";
-        case "CreativeDiscussion": return "Studio Note";
-        default: return "Studio Note";
-      }
-    };
-
-    const mappedPosts = foundPosts.map((post) => {
-      const coverMedia = post.media[0] || post.versions[0]?.media[0];
-      const isLikedByViewer = Array.isArray(post.likes) && post.likes.length > 0;
-      const latestVer = post.versions[0];
-
-      return {
-        id: post.id,
-        kind: mapPostTypeToKind(post.type) as any,
-        title: post.title,
-        content: post.description || "",
-        createdAt: formatRelativeDate(post.publishedAt || post.createdAt),
-        projectRef: post.project
-          ? {
-              id: post.project.id,
-              title: post.project.title,
-              versionTag: latestVer?.label || undefined,
-            }
-          : undefined,
-        imageUrl: coverMedia?.fileUrl || null,
-        imageAlt: post.title,
-        tags: post.tags.map((pt) => pt.tag.name),
-        likeCount: post._count.likes,
-        hasLiked: isLikedByViewer,
-        status: post.status,
-        visibility: post.visibility,
-        comments: post.comments.map((c) => ({
-          id: c.id,
-          authorName: c.author.displayName,
-          authorHandle: c.author.username,
-          initials: deriveInitials(c.author.displayName),
-          tone: "#203B35",
-          accent: "#9DB5A5",
-          createdAt: formatRelativeDate(c.createdAt),
-          content: c.content,
-        })),
-      };
-    });
-
     const mappedIdeas: ProfileDisplayIdea[] = foundIdeas.map((idea) => {
       // Map participants by role to compute accepted counts
       const roleParticipantsMap = new Map<string, typeof idea.participants>();
@@ -677,7 +578,6 @@ async function loadPublicProfilePortfolio(
         isFollowing,
         projects: mappedProjects,
         services: foundServices.map((svc) => mapApiServiceToProfileService(serializeService(svc))),
-        posts: mappedPosts,
         ideas: mappedIdeas,
         viewerId: viewer?.id || null,
       },
@@ -722,7 +622,7 @@ export async function generateMetadata({
     title: `${profile.displayName} (@${profile.username}) — CreativeSpace`,
     description:
       profile.bio ||
-      `Explore ${profile.displayName}'s creative projects, studio notes, and collaborations on CreativeSpace.`,
+      `Explore ${profile.displayName}'s creative projects and collaborations on CreativeSpace.`,
   };
 }
 

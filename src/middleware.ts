@@ -35,7 +35,6 @@ export const config = {
     "/admin/:path*",
     "/settings/:path*",
     "/messages/:path*",
-    "/feed/:path*",
     "/ideas/new",
     "/ideas/:path*/edit",
     "/projects/:path*/edit",

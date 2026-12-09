@@ -7,11 +7,8 @@ import { Eye, RotateCcw, Sparkles, X } from "lucide-react";
 import {
   deriveInitials,
   isIdeaVisibleForPerspective,
-  isPostVisibleForPerspective,
   resolveMockProfile,
   type ProfilePerspective,
-  type ProfilePostComment,
-  type ProfilePostItem,
   type ProfileServiceItem,
   type UserProfileRecord,
 } from "@/data/mockProfiles";
@@ -19,7 +16,6 @@ import { AuthenticatedNavbar } from "@/components/navigation/AuthenticatedNavbar
 import { ProfileHeroSection } from "./ProfileHeroSection";
 import { ProfileShowcaseTabs, type ProfileTab } from "./ProfileShowcaseTabs";
 import { EditProfileModal } from "./EditProfileModal";
-import { SocialNetworkModal } from "./ProfileModals";
 import type { ProfileDisplayProject } from "./ProfileProjectCard";
 import type { ProfileDisplayIdea } from "./ProfileIdeaCard";
 import { ProjectDetailModal } from "./ProjectDetailModal";
@@ -53,7 +49,6 @@ export interface InitialCreatorPortfolioData {
   } | null;
   isFollowing: boolean;
   projects: ProfileDisplayProject[];
-  posts?: ProfilePostItem[];
   services?: ProfileServiceItem[];
   ideas?: ProfileDisplayIdea[];
   viewerId?: string | null;
@@ -114,7 +109,6 @@ function buildHydratedProfile(
     0
   );
 
-  const postsList = initialPortfolio.posts && initialPortfolio.posts.length > 0 ? initialPortfolio.posts : base.posts;
   const servicesList = Array.isArray(initialPortfolio.services) ? initialPortfolio.services : [];
   const ideasList = initialPortfolio.ideas && initialPortfolio.ideas.length > 0 ? initialPortfolio.ideas : base.ideas;
 
@@ -135,13 +129,11 @@ function buildHydratedProfile(
       creator.disciplines.length > 0 ? creator.disciplines : base.disciplines,
     socialLinks: creator.socialLinks,
     services: servicesList,
-    posts: postsList,
     ideas: ideasList,
     stats: {
       ...base.stats,
       projects: initialPortfolio.projects.length,
       services: servicesList.filter((s) => s.isPublished).length,
-      posts: postsList.length,
       ideas: ideasList.length,
       followers: creator.stats.followers,
       following: creator.stats.following,
@@ -165,16 +157,6 @@ function resolveIsAccountOwner(
     );
   }
   return resolveMockProfile(username).defaultPerspective === "owner";
-}
-
-function buildInitialLikesMap(projects: ProfileDisplayProject[]): Record<string, boolean> {
-  const map: Record<string, boolean> = {};
-  for (const proj of projects) {
-    if (proj.hasLiked) {
-      map[proj.id] = true;
-    }
-  }
-  return map;
 }
 
 export function ProfilePageClient({
@@ -225,7 +207,6 @@ export function ProfilePageClient({
     if (
       initialTab === "services" ||
       initialTab === "works" ||
-      initialTab === "posts" ||
       initialTab === "ideas" ||
       initialTab === "about"
     ) {
@@ -234,24 +215,8 @@ export function ProfilePageClient({
     return "works";
   });
 
-  // Visitor interactive states (local-only)
-  const [isFollowing, setIsFollowing] = useState(
-    () => Boolean(initialPortfolio?.isFollowing)
-  );
-
-  // Showcase interactive states (local-only)
-  const [likedProjectIds, setLikedProjectIds] = useState<Record<string, boolean>>(() =>
-    buildInitialLikesMap(initialPortfolio?.projects ?? [])
-  );
-  const [savedProjectIds, setSavedProjectIds] = useState<Record<string, boolean>>({});
-  const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
-  const [savedPostIds, setSavedPostIds] = useState<Record<string, boolean>>({});
-
   // Modals & notifications
   const [editModalOpen, setEditModalOpen] = useState(false);
-  const [socialModalTab, setSocialModalTab] = useState<
-    "followers" | "following" | null
-  >(null);
   const [selectedProject, setSelectedProject] =
     useState<ProfileDisplayProject | null>(null);
   const [selectedService, setSelectedService] = useState<ProfileServiceItem | null>(
@@ -300,9 +265,6 @@ export function ProfilePageClient({
           socialLinks: initialPortfolio.creator.publicSocialLinks,
         }
       : profile;
-  const visiblePostsCount = displayedProfile.posts.filter((post) =>
-    isPostVisibleForPerspective(post, effectivePerspective)
-  ).length;
   const visibleIdeasCount = displayedProfile.ideas.filter((idea) =>
     isIdeaVisibleForPerspective(idea, effectivePerspective)
   ).length;
@@ -316,7 +278,6 @@ export function ProfilePageClient({
     if (
       initialTab === "services" ||
       initialTab === "works" ||
-      initialTab === "posts" ||
       initialTab === "ideas" ||
       initialTab === "about"
     ) {
@@ -326,13 +287,7 @@ export function ProfilePageClient({
     }
     const nextProjects = resolveProfileProjects(username, initialPortfolio);
     setDbProjects(nextProjects);
-    setIsFollowing(Boolean(initialPortfolio?.isFollowing));
-    setLikedProjectIds(buildInitialLikesMap(nextProjects));
-    setSavedProjectIds({});
-    setLikedPostIds({});
-    setSavedPostIds({});
     setEditModalOpen(false);
-    setSocialModalTab(null);
     setSelectedProject(null);
 
     if (initialServiceId) {
@@ -398,20 +353,6 @@ export function ProfilePageClient({
     }
   }, [effectivePerspective, selectedService]);
 
-  const handleToggleFollow = () => {
-    setIsFollowing((prev) => {
-      const next = !prev;
-      setProfile((curr) => ({
-        ...curr,
-        stats: {
-          ...curr.stats,
-          followers: Math.max(0, curr.stats.followers + (next ? 1 : -1)),
-        },
-      }));
-      return next;
-    });
-  };
-
   const handleCopyShareLink = async () => {
     const shareUrl =
       typeof window !== "undefined"
@@ -468,87 +409,6 @@ export function ProfilePageClient({
     setProfile(buildHydratedProfile(username, initialPortfolio));
     setHasLocalEdits(false);
     setPreviewNotice(null);
-  };
-
-  const handleToggleProjectLike = (projectId: string) => {
-    setLikedProjectIds((prev) => {
-      const next = !prev[projectId];
-      setProfile((curr) => ({
-        ...curr,
-        stats: {
-          ...curr.stats,
-          totalLikes: Math.max(0, curr.stats.totalLikes + (next ? 1 : -1)),
-        },
-      }));
-      return { ...prev, [projectId]: next };
-    });
-  };
-
-  const handleToggleProjectSave = (projectId: string) => {
-    setSavedProjectIds((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
-  };
-
-  const handleTogglePostLike = async (postId: string) => {
-    fetch(`/api/posts/${postId}/like`, { method: "POST" }).catch(() => {});
-    setLikedPostIds((prev) => {
-      const next = !prev[postId];
-      setProfile((curr) => ({
-        ...curr,
-        stats: {
-          ...curr.stats,
-          totalLikes: Math.max(0, curr.stats.totalLikes + (next ? 1 : -1)),
-        },
-      }));
-      return { ...prev, [postId]: next };
-    });
-  };
-
-  const handleTogglePostSave = async (postId: string) => {
-    fetch(`/api/posts/${postId}/bookmark`, { method: "POST" }).catch(() => {});
-    setSavedPostIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
-  };
-
-  const handleAddPostComment = async (postId: string, comment: ProfilePostComment) => {
-    fetch(`/api/posts/${postId}/comments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: comment.content, isFeedback: false }),
-    }).catch(() => {});
-    setProfile((curr) => ({
-      ...curr,
-      posts: curr.posts.map((post) =>
-        post.id === postId
-          ? { ...post, comments: [...post.comments, comment] }
-          : post
-      ),
-    }));
-  };
-
-  const handleAddLocalPost = async (newPost: ProfilePostItem) => {
-    fetch("/api/posts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: newPost.title || "Studio Note",
-        description: newPost.content,
-        type: "CreativeDiscussion",
-        status: "Published",
-        visibility: "Public",
-        tags: newPost.tags,
-      }),
-    }).catch(() => {});
-    setProfile((curr) => ({
-      ...curr,
-      posts: [newPost, ...curr.posts],
-      stats: {
-        ...curr.stats,
-        posts: curr.posts.length + 1,
-      },
-    }));
-    setHasLocalEdits(true);
-    setPreviewNotice(
-      "Studio note added to your local preview feed — backend storage is not connected yet."
-    );
   };
 
   const handleSelectShowcaseTab = (tab: ProfileTab) => {
@@ -650,19 +510,15 @@ export function ProfilePageClient({
             perspective={effectivePerspective}
             projectsCount={dbProjects.length}
             publishedServicesCount={publishedServicesCount}
-            postsCount={visiblePostsCount}
             ideasCount={visibleIdeasCount}
-            isFollowing={isFollowing}
             copiedLink={copiedLink}
             onOpenEditModal={() => setEditModalOpen(true)}
-            onToggleFollow={handleToggleFollow}
             onCopyShareLink={handleCopyShareLink}
             onPerspectiveChange={handlePerspectiveChange}
             onSelectShowcaseTab={handleSelectShowcaseTab}
-            onOpenSocialModal={(tab) => setSocialModalTab(tab)}
           />
 
-          {/* Works, Services, Posts, Ideas & About Sections */}
+          {/* Works, Services, Ideas & About Sections */}
           <ProfileShowcaseTabs
             activeTab={activeTab}
             onTabChange={setActiveTab}
@@ -673,20 +529,9 @@ export function ProfilePageClient({
             projectsError={portfolioError}
             onRetryProjects={() => router.refresh()}
             publishedServicesCount={publishedServicesCount}
-            likedProjectIds={likedProjectIds}
-            savedProjectIds={savedProjectIds}
-            likedPostIds={likedPostIds}
-            savedPostIds={savedPostIds}
-            onToggleProjectLike={handleToggleProjectLike}
-            onToggleProjectSave={handleToggleProjectSave}
             onSelectProject={setSelectedProject}
             onSelectService={handleSelectService}
-            onTogglePostLike={handleTogglePostLike}
-            onTogglePostSave={handleTogglePostSave}
-            onAddPostComment={handleAddPostComment}
-            onAddLocalPost={handleAddLocalPost}
             onOpenEditModal={() => setEditModalOpen(true)}
-            onOpenSocialModal={(tab) => setSocialModalTab(tab)}
             currentUserId={initialPortfolio?.viewerId}
             onRefreshIdeas={() => router.refresh()}
           />
@@ -701,15 +546,6 @@ export function ProfilePageClient({
           profile={profile}
           onClose={() => setEditModalOpen(false)}
           onApplyChanges={handleApplyProfileEdits}
-        />
-
-        <SocialNetworkModal
-          isOpen={Boolean(socialModalTab)}
-          initialTab={socialModalTab || "followers"}
-          displayName={profile.displayName}
-          followers={profile.followersList}
-          following={profile.followingList}
-          onClose={() => setSocialModalTab(null)}
         />
 
         <ProjectDetailModal

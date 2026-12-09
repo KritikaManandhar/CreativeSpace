@@ -1,7 +1,6 @@
 import {
   type ProfileProjectItem,
   type ProfileServiceItem,
-  type ProfilePostItem,
 } from "@/data/mockProfiles";
 
 export type BookingStatus = "Pending" | "Confirmed" | "Completed" | "Declined";
@@ -95,5 +94,3 @@ export const INITIAL_DASHBOARD_ACTIVITY: DashboardActivityItem[] = [];
 export const INITIAL_DASHBOARD_PROJECTS: ProfileProjectItem[] = [];
 
 export const INITIAL_DASHBOARD_SERVICES: ProfileServiceItem[] = [];
-
-export const INITIAL_DASHBOARD_POSTS: ProfilePostItem[] = [];

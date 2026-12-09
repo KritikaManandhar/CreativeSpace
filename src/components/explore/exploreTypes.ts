@@ -2,7 +2,6 @@ export type ExploreContentType =
   | "all"
   | "creators"
   | "projects"
-  | "posts"
   | "services"
   | "ideas";
 
@@ -36,7 +35,6 @@ export const EXPLORE_CONTENT_TABS: Array<{
   { id: "all", label: "All Directory" },
   { id: "creators", label: "Creators" },
   { id: "projects", label: "Projects & Artwork" },
-  { id: "posts", label: "Studio Posts" },
   { id: "services", label: "Services" },
   { id: "ideas", label: "Ideas & Collabs" },
 ];
@@ -76,23 +74,6 @@ export interface ExploreCreatorItem {
   ideasCount?: number;
   isAvailableForWork?: boolean;
   location?: string | null;
-}
-
-export interface ExplorePostItem {
-  id: string;
-  kind: "Process Log" | "Critique Request" | "Milestone" | "Studio Note" | string;
-  title?: string;
-  content: string;
-  discipline?: string;
-  coverUrl?: string | null;
-  coverAlt?: string;
-  tags?: string[];
-  likesCount?: number;
-  commentsCount?: number;
-  authorUsername: string;
-  authorDisplayName: string;
-  authorAvatarUrl?: string | null;
-  createdAt?: string;
 }
 
 export interface ExploreServiceItem {

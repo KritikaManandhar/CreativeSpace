@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
-import { FeedAvatar } from "@/components/feed/FeedAvatar";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials, type ProfilePerspective } from "@/data/mockProfiles";
 import { isSafePublicPreviewUrl } from "@/lib/activity";
 import {

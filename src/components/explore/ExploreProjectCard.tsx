@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, GitBranch, Heart, Sparkles, Layers } from "lucide-react";
-import { FeedAvatar } from "@/components/feed/FeedAvatar";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import { sanitizeExploreImageUrl, type ExploreProjectItem } from "./exploreTypes";
 

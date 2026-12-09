@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   Briefcase,
-  Feather,
   Layers,
   Lightbulb,
   RotateCcw,
@@ -14,13 +13,11 @@ import {
 } from "lucide-react";
 import { ExploreProjectCard } from "./ExploreProjectCard";
 import { ExploreCreatorCard } from "./ExploreCreatorCard";
-import { ExplorePostCard } from "./ExplorePostCard";
 import { ExploreServiceCard } from "./ExploreServiceCard";
 import { ExploreIdeaCard } from "./ExploreIdeaCard";
 import type {
   ExploreCreatorItem,
   ExploreIdeaItem,
-  ExplorePostItem,
   ExploreProjectItem,
   ExploreServiceItem,
 } from "./exploreTypes";
@@ -111,10 +108,10 @@ export function CreatorsDiscoverySection({
               </button>
             ) : (
               <Link
-                href="/feed"
+                href="/dashboard"
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
               >
-                <span>Visit Community Feed</span>
+                <span>Open Creator Dashboard</span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
               </Link>
             )}
@@ -221,101 +218,6 @@ export function ProjectsDiscoverySection({
 }
 
 /* ========================================================================= */
-/* 03. POSTS DISCOVERY SECTION                                               */
-/* ========================================================================= */
-
-interface PostsDiscoverySectionProps extends SectionBaseProps {
-  posts: ExplorePostItem[];
-}
-
-export function PostsDiscoverySection({
-  posts,
-  hasFiltersApplied,
-  onResetFilters,
-}: PostsDiscoverySectionProps) {
-  return (
-    <section
-      id="explore-posts"
-      aria-labelledby="heading-posts"
-      className="py-10 border-b border-[#203B35]/10 scroll-mt-20"
-    >
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-        <div>
-          <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">03</span>
-            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
-              Community Posts &amp; Process
-            </span>
-          </div>
-          <h2
-            id="heading-posts"
-            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
-          >
-            Studio <span className="italic font-normal">Notes</span> &amp; Updates
-          </h2>
-          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
-            Explore process logs, milestone reflections, and critique requests shared by creators.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
-            {posts.length} {posts.length === 1 ? "post" : "posts"}
-          </span>
-        </div>
-      </div>
-
-      {/* Posts Grid or Clean Structural Empty State */}
-      {posts.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-          {posts.map((post) => (
-            <ExplorePostCard key={post.id} post={post} />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-            <Feather className="h-5 w-5 text-[#9DB5A5]" />
-          </div>
-          <h3 className="font-serif text-2xl text-[#203B35]">
-            {hasFiltersApplied
-              ? "No studio posts match your current filters"
-              : "No community posts in this view yet"}
-          </h3>
-          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
-            {hasFiltersApplied
-              ? "Try adjusting your search query or discipline filter to uncover studio updates."
-              : "When creators publish process logs, critique notes, or milestones, they will appear dynamically in this feed."}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {hasFiltersApplied ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            ) : (
-              <Link
-                href="/feed"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <span>Visit Community Feed</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-/* ========================================================================= */
 /* 04. SERVICES DISCOVERY SECTION                                            */
 /* ========================================================================= */
 
@@ -338,7 +240,7 @@ export function ServicesDiscoverySection({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
         <div>
           <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">04</span>
+            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">03</span>
             <span className="h-[1px] w-6 bg-[#9DB5A5]" />
             <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
               Atelier &amp; Client Services
@@ -433,7 +335,7 @@ export function IdeasDiscoverySection({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
         <div>
           <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">05</span>
+            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">04</span>
             <span className="h-[1px] w-6 bg-[#9DB5A5]" />
             <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
               Open Collaborations &amp; Concepts

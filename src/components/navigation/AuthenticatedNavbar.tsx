@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   PencilLine,
-  Plus,
   Search,
   Settings,
   User,
@@ -22,13 +21,11 @@ import {
   CreativeSpaceWordmark,
 } from "@/components/landing/CreativeSpaceBrand";
 import { deriveInitials } from "@/data/mockProfiles";
-import { FeedAvatar } from "@/components/feed/FeedAvatar";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
 
 export interface AuthenticatedNavbarProps {
   /** Optional override for pages wanting explicit active nav feedback */
   activeNav?: "home" | "explore" | "ideas" | "dashboard" | "messages";
-  /** Optional handler to open the post creation modal directly from the navbar */
-  onCreatePost?: () => void;
   /** Optional search query value if controlled by a page (e.g. Explore) */
   searchQuery?: string;
   /** Optional callback when search input changes */
@@ -51,7 +48,7 @@ function resolveActiveKey(
   override?: AuthenticatedNavbarProps["activeNav"]
 ): NavDestination["key"] | null {
   if (override) return override;
-  if (pathname === "/" || pathname.startsWith("/feed")) return "home";
+  if (pathname === "/") return "home";
   if (pathname.startsWith("/explore") || pathname.startsWith("/discover")) {
     return "explore";
   }
@@ -67,7 +64,6 @@ function resolveActiveKey(
  */
 export function AuthenticatedNavbar({
   activeNav,
-  onCreatePost,
   searchQuery,
   onSearchChange,
   onSearchSubmit,
@@ -207,11 +203,11 @@ export function AuthenticatedNavbar({
       }`}
     >
       <div className="mx-auto flex h-[74px] max-w-[1320px] items-center justify-between gap-3 px-4 sm:px-8 lg:px-12">
-        {/* Left: Brand Wordmark → Home / Community Feed */}
+        {/* Left: Brand Wordmark → Home */}
         <Link
           href={homeHref}
           className={`group inline-flex shrink-0 items-center rounded-lg py-1 ${FOCUS_RING}`}
-          aria-label="CreativeSpace Community Feed Home"
+          aria-label="CreativeSpace Home"
         >
           <span className="transition-transform duration-300 group-hover:scale-[1.015]">
             <CreativeSpaceWordmark variant="dark" />
@@ -253,7 +249,7 @@ export function AuthenticatedNavbar({
           <form
             onSubmit={handleSearchSubmit}
             role="search"
-            aria-label="Global search across creators, projects, posts, and services"
+            aria-label="Global search across creators, projects, and services"
             className="relative flex items-center"
           >
             <div className="relative flex items-center rounded-full border border-[#203B35]/15 bg-[#FAF8F3] pl-2.5 pr-2 py-1.5 focus-within:border-[#203B35]/40 focus-within:ring-2 focus-within:ring-[#203B35]/10 w-36 md:w-44 lg:w-56 xl:w-64 transition-all duration-200">
@@ -263,7 +259,7 @@ export function AuthenticatedNavbar({
                 value={currentSearchValue}
                 onChange={(e) => handleSearchInputChange(e.target.value)}
                 placeholder="Search creators, works..."
-                aria-label="Search creators, projects, posts, and services"
+                aria-label="Search creators, projects, and services"
                 className="w-full bg-transparent text-[12.5px] lg:text-[13px] text-[#282B2A] placeholder-[#5D635F]/70 focus:outline-none"
               />
               {currentSearchValue ? (
@@ -289,17 +285,6 @@ export function AuthenticatedNavbar({
 
         {/* Right: Create Action, Notifications & User Dropdown */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {onCreatePost && (
-            <button
-              type="button"
-              onClick={onCreatePost}
-              className={`hidden lg:inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-4 py-2 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors shadow-sm ${FOCUS_RING}`}
-            >
-              <Plus className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              <span>New Post</span>
-            </button>
-          )}
-
           {/* Notifications Button + Calm Placeholder Popover */}
           <div ref={notificationsRef} className="relative">
             <button
@@ -504,19 +489,6 @@ export function AuthenticatedNavbar({
                     </p>
                   </div>
                 </div>
-                {onCreatePost && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      onCreatePost();
-                    }}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-3.5 py-2 text-[12.5px] font-medium text-[#F6F3EB] ${FOCUS_RING}`}
-                  >
-                    <Plus className="h-3.5 w-3.5 text-[#9DB5A5]" />
-                    <span>New Post</span>
-                  </button>
-                )}
               </div>
 
               {/* Mobile Compact Search Form */}
@@ -531,7 +503,7 @@ export function AuthenticatedNavbar({
                   type="text"
                   value={currentSearchValue}
                   onChange={(e) => handleSearchInputChange(e.target.value)}
-                  placeholder="Search creators, works, posts, services..."
+                  placeholder="Search creators, works, services..."
                   className="w-full bg-transparent text-[13px] text-[#282B2A] placeholder-[#5D635F]/75 focus:outline-none"
                 />
                 {currentSearchValue && (

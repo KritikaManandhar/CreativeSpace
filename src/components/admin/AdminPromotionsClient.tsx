@@ -34,7 +34,7 @@ export function AdminPromotionsClient() {
   const [type, setType] = useState<PromotionTypeValue>("PlatformBanner");
   const [status, setStatus] = useState<PromotionStatusValue>("Active");
   const [targetScope, setTargetScope] = useState("All Creators");
-  const [placement, setPlacement] = useState("Explore & Feed");
+  const [placement, setPlacement] = useState("Explore");
   const [discountPct, setDiscountPct] = useState("");
   const [creating, setCreating] = useState(false);
 

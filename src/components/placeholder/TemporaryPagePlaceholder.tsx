@@ -16,7 +16,6 @@ interface TemporaryPagePlaceholderProps {
 
 const QUICK_LINKS = [
   { href: "/", label: "Home" },
-  { href: "/feed", label: "Community Feed" },
   { href: "/ideas", label: "Ideas & Collabs" },
   { href: "/dashboard", label: "Creator Dashboard" },
   { href: "/login", label: "Sign In" },

@@ -10,7 +10,6 @@ import {
   Heart,
   Layers,
   MessageCircle,
-  MessageSquare,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -27,18 +26,20 @@ export function RecentActivitySection({
 }: RecentActivitySectionProps) {
   const [filter, setFilter] = useState<string>("all");
 
+  const visibleActivity = useMemo(
+    () => activity.filter((a) => a.category !== "post" && a.targetSection !== "posts"),
+    [activity]
+  );
+
   const filteredActivity = useMemo(() => {
-    if (filter === "all") return activity;
-    if (filter === "bookings") return activity.filter((a) => a.category === "booking");
+    if (filter === "all") return visibleActivity;
+    if (filter === "bookings") return visibleActivity.filter((a) => a.category === "booking");
     if (filter === "collaborations") {
-      return activity.filter((a) => a.category === "idea" || a.category === "service");
+      return visibleActivity.filter((a) => a.category === "idea" || a.category === "service");
     }
-    if (filter === "posts") {
-      return activity.filter((a) => a.category === "post" || a.category === "comment");
-    }
-    if (filter === "projects") return activity.filter((a) => a.category === "project");
-    return activity;
-  }, [activity, filter]);
+    if (filter === "projects") return visibleActivity.filter((a) => a.category === "project");
+    return visibleActivity;
+  }, [visibleActivity, filter]);
 
   const renderCategoryIcon = (category: ActivityCategory) => {
     switch (category) {
@@ -58,17 +59,13 @@ export function RecentActivitySection({
           icon: Sparkles,
           bgClass: "bg-[#C8BDE0]/40 text-[#203B35] border-[#C8BDE0]/60",
         };
-      case "post":
-        return {
-          icon: MessageSquare,
-          bgClass: "bg-[#9DB5A5]/30 text-[#203B35] border-[#9DB5A5]/60",
-        };
       case "comment":
         return {
           icon: MessageCircle,
           bgClass: "bg-[#EFECE2] text-[#203B35] border-[#203B35]/20",
         };
       case "service":
+      default:
         return {
           icon: Briefcase,
           bgClass: "bg-[#9DB5A5]/25 text-[#203B35] border-[#9DB5A5]/60",
@@ -86,7 +83,7 @@ export function RecentActivitySection({
               Recent Activity
             </h2>
             <span className="inline-flex items-center rounded-full bg-[#EFECE2] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#203B35]">
-              {activity.length}
+              {visibleActivity.length}
             </span>
           </div>
           <p className="mt-0.5 text-xs sm:text-[13px] text-[#5D635F]">
@@ -100,7 +97,6 @@ export function RecentActivitySection({
             { key: "all", label: "All" },
             { key: "bookings", label: "Bookings" },
             { key: "collaborations", label: "Spaces" },
-            { key: "posts", label: "Posts & Critiques" },
             { key: "projects", label: "Projects" },
           ].map((tab) => (
             <button

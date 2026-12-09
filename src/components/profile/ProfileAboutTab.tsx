@@ -21,11 +21,9 @@ interface ProfileAboutTabProps {
   perspective: ProfilePerspective;
   projectsCount?: number;
   publishedServicesCount: number;
-  postsCount?: number;
   ideasCount?: number;
   onOpenEditModal: () => void;
-  onSelectTab: (tab: "works" | "services" | "posts" | "ideas" | "about") => void;
-  onOpenSocialModal: (tab: "followers" | "following") => void;
+  onSelectTab: (tab: "works" | "services" | "ideas" | "about") => void;
 }
 
 export function ProfileAboutTab({
@@ -33,11 +31,9 @@ export function ProfileAboutTab({
   perspective,
   projectsCount,
   publishedServicesCount,
-  postsCount,
   ideasCount,
   onOpenEditModal,
   onSelectTab,
-  onOpenSocialModal,
 }: ProfileAboutTabProps) {
   const isOwner = perspective === "owner";
   const normalizedLinks = normalizeSocialLinks(profile.socialLinks);
@@ -159,19 +155,6 @@ export function ProfileAboutTab({
 
             <button
               type="button"
-              onClick={() => onSelectTab("posts")}
-              className="group rounded-xl border border-[#203B35]/10 bg-[#F6F3EB]/85 p-3.5 text-left hover:border-[#203B35]/30 transition-colors"
-            >
-              <p className="font-serif text-[1.75rem] leading-none text-[#203B35] tabular-nums">
-                {postsCount ?? profile.posts.length}
-              </p>
-              <p className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#5D635F] group-hover:text-[#203B35]">
-                Posts
-              </p>
-            </button>
-
-            <button
-              type="button"
               onClick={() => onSelectTab("ideas")}
               className="group rounded-xl border border-[#203B35]/10 bg-[#F6F3EB]/85 p-3.5 text-left hover:border-[#203B35]/30 transition-colors"
             >
@@ -180,32 +163,6 @@ export function ProfileAboutTab({
               </p>
               <p className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#5D635F] group-hover:text-[#203B35]">
                 Ideas
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenSocialModal("followers")}
-              className="group rounded-xl border border-[#203B35]/10 bg-[#F6F3EB]/85 p-3.5 text-left hover:border-[#203B35]/30 transition-colors"
-            >
-              <p className="font-serif text-[1.75rem] leading-none text-[#203B35] tabular-nums">
-                {profile.stats.followers.toLocaleString()}
-              </p>
-              <p className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#5D635F] group-hover:text-[#203B35]">
-                Followers
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenSocialModal("following")}
-              className="group rounded-xl border border-[#203B35]/10 bg-[#F6F3EB]/85 p-3.5 text-left hover:border-[#203B35]/30 transition-colors"
-            >
-              <p className="font-serif text-[1.75rem] leading-none text-[#203B35] tabular-nums">
-                {profile.stats.following.toLocaleString()}
-              </p>
-              <p className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#5D635F] group-hover:text-[#203B35]">
-                Following
               </p>
             </button>
 

@@ -23,7 +23,7 @@ const SIZE_CLASSES: Record<NonNullable<FeedAvatarProps["size"]>, string> = {
 };
 
 /**
- * Shared circular avatar renderer for feed cards, navigation, comments, and sidebars.
+ * Shared circular avatar renderer for cards, navigation, comments, and sidebars.
  * Displays an image when valid/loaded and falls back gracefully to the editorial monogram crest.
  */
 export function FeedAvatar({

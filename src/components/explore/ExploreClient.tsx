@@ -9,7 +9,6 @@ import { ExploreFilters } from "./ExploreFilters";
 import {
   CreatorsDiscoverySection,
   IdeasDiscoverySection,
-  PostsDiscoverySection,
   ProjectsDiscoverySection,
   ServicesDiscoverySection,
 } from "./ExploreSections";
@@ -18,7 +17,6 @@ import type {
   ExploreCreatorItem,
   ExploreDiscipline,
   ExploreIdeaItem,
-  ExplorePostItem,
   ExploreProjectItem,
   ExploreServiceItem,
 } from "./exploreTypes";
@@ -26,7 +24,6 @@ import type {
 export interface ExploreClientProps {
   initialProjects?: ExploreProjectItem[];
   initialCreators?: ExploreCreatorItem[];
-  initialPosts?: ExplorePostItem[];
   initialServices?: ExploreServiceItem[];
   initialIdeas?: ExploreIdeaItem[];
   initialSearchQuery?: string;
@@ -35,7 +32,6 @@ export interface ExploreClientProps {
 export function ExploreClient({
   initialProjects = [],
   initialCreators = [],
-  initialPosts = [],
   initialServices = [],
   initialIdeas = [],
   initialSearchQuery = "",
@@ -117,47 +113,6 @@ export function ExploreClient({
       return true;
     });
   }, [initialProjects, activeDiscipline, normalizedQuery]);
-
-  // In-memory filtration for connected posts
-  const filteredPosts = useMemo(() => {
-    return initialPosts.filter((post) => {
-      // Discipline filter
-      if (
-        activeDiscipline !== "All" &&
-        post.discipline &&
-        post.discipline.toLowerCase() !== activeDiscipline.toLowerCase()
-      ) {
-        return false;
-      }
-      // Query filter
-      if (normalizedQuery) {
-        const matchesTitle =
-          post.title?.toLowerCase().includes(normalizedQuery) ?? false;
-        const matchesContent = post.content
-          .toLowerCase()
-          .includes(normalizedQuery);
-        const matchesAuthor =
-          post.authorDisplayName.toLowerCase().includes(normalizedQuery) ||
-          post.authorUsername.toLowerCase().includes(normalizedQuery);
-        const matchesKind = post.kind.toLowerCase().includes(normalizedQuery);
-        const matchesTags =
-          post.tags?.some((t) => t.toLowerCase().includes(normalizedQuery)) ?? false;
-        const matchesDiscipline = post.discipline
-          ? post.discipline.toLowerCase().includes(normalizedQuery)
-          : false;
-
-        return (
-          matchesTitle ||
-          matchesContent ||
-          matchesAuthor ||
-          matchesKind ||
-          matchesTags ||
-          matchesDiscipline
-        );
-      }
-      return true;
-    });
-  }, [initialPosts, activeDiscipline, normalizedQuery]);
 
   // In-memory filtration for connected services
   const filteredServices = useMemo(() => {
@@ -250,7 +205,6 @@ export function ExploreClient({
   const counts = {
     creators: filteredCreators.length,
     projects: filteredProjects.length,
-    posts: filteredPosts.length,
     services: filteredServices.length,
     ideas: filteredIdeas.length,
   };
@@ -305,16 +259,7 @@ export function ExploreClient({
             />
           )}
 
-          {/* Section 03: Community Posts */}
-          {(activeTab === "all" || activeTab === "posts") && (
-            <PostsDiscoverySection
-              posts={filteredPosts}
-              hasFiltersApplied={hasFiltersApplied}
-              onResetFilters={handleResetFilters}
-            />
-          )}
-
-          {/* Section 04: Atelier Services */}
+          {/* Section 03: Atelier Services */}
           {(activeTab === "all" || activeTab === "services") && (
             <ServicesDiscoverySection
               services={filteredServices}
@@ -323,7 +268,7 @@ export function ExploreClient({
             />
           )}
 
-          {/* Section 05: Collaborative Ideas */}
+          {/* Section 04: Collaborative Ideas */}
           {(activeTab === "all" || activeTab === "ideas") && (
             <IdeasDiscoverySection
               ideas={filteredIdeas}

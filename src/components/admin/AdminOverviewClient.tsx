@@ -11,7 +11,6 @@ import {
   CalendarClock,
   CheckCircle2,
   ExternalLink,
-  FileText,
   FolderKanban,
   Lightbulb,
   Megaphone,
@@ -285,20 +284,6 @@ export function AdminOverviewClient() {
           icon: FolderKanban,
           href: "/admin/content",
           accent: "bg-[#203B35]/8 text-[#203B35]",
-        },
-        {
-          label: "Total Posts",
-          value: stats.totalPosts,
-          sub: "Community studio updates",
-          delta: (
-            <DeltaPill
-              current={deltas?.newPosts ?? 0}
-              bucketLabel={deltas?.bucketLabel}
-            />
-          ),
-          icon: FileText,
-          href: "/admin/content",
-          accent: "bg-[#9DB5A5]/25 text-[#203B35]",
         },
         {
           label: "Total Services",
@@ -851,7 +836,7 @@ export function AdminOverviewClient() {
                           <p className="text-[12.5px] font-medium text-[#203B35] truncate">
                             {report.targetTitle}
                           </p>
-                          {report.targetHref ? (
+                          {report.targetHref && !report.targetHref.startsWith("/posts/") ? (
                             <Link
                               href={report.targetHref}
                               className="inline-flex items-center gap-1 text-[11px] font-medium text-[#203B35] hover:underline shrink-0"

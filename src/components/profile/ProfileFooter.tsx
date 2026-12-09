@@ -26,9 +26,6 @@ export function ProfileFooter() {
           <Link href="/discover" className="hover:text-[#203B35] transition-colors">
             Explore
           </Link>
-          <Link href="/feed" className="hover:text-[#203B35] transition-colors">
-            Feed
-          </Link>
           <span className="font-mono text-[11px] text-[#5D635F]/80">
             © {new Date().getFullYear()} CreativeSpace
           </span>

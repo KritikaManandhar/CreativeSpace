@@ -7,7 +7,7 @@ import { DashboardClient } from "@/components/dashboard/DashboardClient";
 export const metadata: Metadata = {
   title: "Creator Dashboard — Private Workspace | CreativeSpace",
   description:
-    "Personal atelier workspace for managing your CreativeSpace projects, services, bookings, posts, and collaborative spaces.",
+    "Personal atelier workspace for managing your CreativeSpace projects, services, bookings, and collaborative spaces.",
 };
 
 export const dynamic = "force-dynamic";

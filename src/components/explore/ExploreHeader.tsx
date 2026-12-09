@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Briefcase, Feather, Layers, Lightbulb, Users, X } from "lucide-react";
+import { Briefcase, Layers, Lightbulb, Users, X } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import type { ExploreContentType } from "./exploreTypes";
 
@@ -20,9 +20,8 @@ const SECTION_SHORTCUTS: Array<{
 }> = [
   { id: "creators", number: "01", label: "Creators", icon: Users },
   { id: "projects", number: "02", label: "Projects", icon: Layers },
-  { id: "posts", number: "03", label: "Studio Posts", icon: Feather },
-  { id: "services", number: "04", label: "Services", icon: Briefcase },
-  { id: "ideas", number: "05", label: "Ideas", icon: Lightbulb },
+  { id: "services", number: "03", label: "Services", icon: Briefcase },
+  { id: "ideas", number: "04", label: "Ideas", icon: Lightbulb },
 ];
 
 export function ExploreHeader({
@@ -64,8 +63,8 @@ export function ExploreHeader({
 
           {/* Description */}
           <p className="mt-3.5 text-[15px] sm:text-[16px] leading-[1.7] text-[#282B2A]/80 max-w-2xl">
-            A calm editorial space to discover independent makers, explore works in progress,
-            read studio process notes, commission bespoke creative services, and find collaborative ideas.
+            A calm editorial space to discover independent makers, explore curated projects,
+            commission bespoke creative services, and find collaborative ideas.
           </p>
 
           {/* Quick Discovery Navigation Pills */}

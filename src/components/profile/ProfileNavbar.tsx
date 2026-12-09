@@ -87,12 +87,6 @@ export function ProfileNavbar({
           >
             Explore
           </Link>
-          <Link
-            href="/feed"
-            className="text-[14px] font-medium text-[#282B2A]/80 hover:text-[#203B35] transition-colors py-1"
-          >
-            Feed
-          </Link>
 
           {/* Sample Profile Switcher Dropdown */}
           <div ref={switcherRef} className="relative">
@@ -315,9 +309,6 @@ export function ProfileNavbar({
                 </Link>
                 <Link href="/discover" onClick={() => setMobileOpen(false)}>
                   Explore
-                </Link>
-                <Link href="/feed" onClick={() => setMobileOpen(false)}>
-                  Feed
                 </Link>
               </div>
             </div>

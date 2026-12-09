@@ -12,7 +12,6 @@ import {
   PencilLine,
   Share2,
   Sparkles,
-  UserPlus,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import type { ProfilePerspective, UserProfileRecord } from "@/data/mockProfiles";
@@ -23,16 +22,12 @@ interface ProfileHeroSectionProps {
   perspective: ProfilePerspective;
   projectsCount?: number;
   publishedServicesCount: number;
-  postsCount?: number;
   ideasCount?: number;
-  isFollowing: boolean;
   copiedLink: boolean;
   onOpenEditModal: () => void;
-  onToggleFollow: () => void;
   onCopyShareLink: () => void;
   onPerspectiveChange: (mode: ProfilePerspective) => void;
-  onSelectShowcaseTab: (tab: "works" | "services" | "posts" | "ideas" | "about") => void;
-  onOpenSocialModal: (tab: "followers" | "following") => void;
+  onSelectShowcaseTab: (tab: "works" | "services" | "ideas" | "about") => void;
 }
 
 export function ProfileHeroSection({
@@ -40,16 +35,12 @@ export function ProfileHeroSection({
   perspective,
   projectsCount,
   publishedServicesCount,
-  postsCount,
   ideasCount,
-  isFollowing,
   copiedLink,
   onOpenEditModal,
-  onToggleFollow,
   onCopyShareLink,
   onPerspectiveChange,
   onSelectShowcaseTab,
-  onOpenSocialModal,
 }: ProfileHeroSectionProps) {
   const isOwner = perspective === "owner";
 
@@ -199,43 +190,18 @@ export function ProfileHeroSection({
                   </button>
                 </>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={onToggleFollow}
-                    aria-pressed={isFollowing}
-                    className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full px-5 py-2 text-[13.5px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF8F3] ${
-                      isFollowing
-                        ? "border border-[#203B35]/25 bg-[#EFECE2] text-[#203B35] hover:bg-[#E7E2D5]"
-                        : "bg-[#203B35] text-[#F6F3EB] hover:bg-[#162A26] shadow-sm"
-                    }`}
-                  >
-                    {isFollowing ? (
-                      <>
-                        <Check className="h-4 w-4 text-[#203B35]" />
-                        <span>Following</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="h-4 w-4 text-[#9DB5A5]" />
-                        <span>Follow</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onCopyShareLink}
-                    aria-label={copiedLink ? "Profile link copied" : "Share profile link"}
-                    className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[#203B35]/20 bg-[#F6F3EB] text-[#203B35] hover:border-[#203B35]/40 hover:bg-[#EFECE2] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40"
-                  >
-                    {copiedLink ? (
-                      <Check className="h-4 w-4 text-[#4E9F76]" />
-                    ) : (
-                      <Share2 className="h-4 w-4 text-[#5D635F]" />
-                    )}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={onCopyShareLink}
+                  aria-label={copiedLink ? "Profile link copied" : "Share profile link"}
+                  className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-full border border-[#203B35]/20 bg-[#F6F3EB] text-[#203B35] hover:border-[#203B35]/40 hover:bg-[#EFECE2] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40"
+                >
+                  {copiedLink ? (
+                    <Check className="h-4 w-4 text-[#4E9F76]" />
+                  ) : (
+                    <Share2 className="h-4 w-4 text-[#5D635F]" />
+                  )}
+                </button>
               )}
             </div>
           </div>
@@ -244,7 +210,7 @@ export function ProfileHeroSection({
           <div className="mt-6 pt-5 border-t border-[#203B35]/10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="min-w-0 max-w-xl space-y-2">
               <p className="text-[14.5px] leading-[1.65] text-[#282B2A]/85 line-clamp-2">
-                {profile.bio || "Explore works, published services, and studio notes."}
+                {profile.bio || "Explore works and published services."}
               </p>
               <button
                 type="button"
@@ -286,19 +252,6 @@ export function ProfileHeroSection({
 
               <button
                 type="button"
-                onClick={() => onSelectShowcaseTab("posts")}
-                className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
-              >
-                <span className="font-serif text-[1.25rem] leading-none text-[#203B35] tabular-nums mr-1.5">
-                  {postsCount ?? profile.posts.length}
-                </span>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
-                  Posts
-                </span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => onSelectShowcaseTab("ideas")}
                 className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
               >
@@ -307,32 +260,6 @@ export function ProfileHeroSection({
                 </span>
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
                   Ideas
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenSocialModal("followers")}
-                className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
-              >
-                <span className="font-serif text-[1.25rem] leading-none text-[#203B35] tabular-nums mr-1.5">
-                  {profile.stats.followers.toLocaleString()}
-                </span>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
-                  Followers
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenSocialModal("following")}
-                className="rounded-xl border border-[#203B35]/10 bg-[#F6F3EB] px-3.5 py-2 text-left hover:border-[#203B35]/30 transition-colors"
-              >
-                <span className="font-serif text-[1.25rem] leading-none text-[#203B35] tabular-nums mr-1.5">
-                  {profile.stats.following.toLocaleString()}
-                </span>
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F]">
-                  Following
                 </span>
               </button>
             </div>

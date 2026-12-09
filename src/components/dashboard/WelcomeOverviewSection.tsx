@@ -13,7 +13,6 @@ import type { UnifiedBookingItem } from "@/lib/bookingStore";
 import type {
   ProfileProjectItem,
   ProfileServiceItem,
-  ProfilePostItem,
 } from "@/data/mockProfiles";
 
 interface WelcomeOverviewSectionProps {
@@ -28,7 +27,6 @@ interface WelcomeOverviewSectionProps {
   services?: ProfileServiceItem[];
   bookings?: (UnifiedBookingItem | DashboardBookingItem)[];
   ideas?: DashboardIdeaItem[];
-  posts?: ProfilePostItem[];
   onNavigateSection?: (sectionId: string) => void;
 }
 

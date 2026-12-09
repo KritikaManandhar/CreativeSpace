@@ -5,7 +5,6 @@ import {
   Briefcase,
   FolderPlus,
   Lightbulb,
-  MessageSquarePlus,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -13,14 +12,12 @@ import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 
 interface QuickActionsSectionProps {
   onCreateProject: () => void;
-  onPublishPost: () => void;
   onCreateService: () => void;
   onStartIdea: () => void;
 }
 
 export function QuickActionsSection({
   onCreateProject,
-  onPublishPost,
   onCreateService,
   onStartIdea,
 }: QuickActionsSectionProps) {
@@ -35,17 +32,6 @@ export function QuickActionsSection({
       borderHover: "hover:border-[#203B35]",
       badge: "Projects",
       onClick: onCreateProject,
-    },
-    {
-      id: "post",
-      title: "Publish a Post",
-      tagline: "Studio note or process log",
-      description: "Share sketches, technique breakthroughs, or ask for peer critique.",
-      icon: MessageSquarePlus,
-      color: "bg-[#9DB5A5]/35 text-[#203B35]",
-      borderHover: "hover:border-[#9DB5A5]",
-      badge: "Community Feed",
-      onClick: onPublishPost,
     },
     {
       id: "service",
@@ -85,7 +71,7 @@ export function QuickActionsSection({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         {actions.map((act) => {
           const Icon = act.icon;
           return (

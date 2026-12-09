@@ -254,7 +254,7 @@ export function AdminUsersClient({ initialStatus = "all" }: { initialStatus?: st
                       </td>
                       <td className="py-3.5 px-3 text-[12px] text-[#5D635F]">
                         {counts
-                          ? `${counts.createdProjects} proj · ${counts.createdIdeas} ideas · ${counts.createdPosts} posts · ${counts.creatorServices} svc`
+                          ? `${counts.createdProjects} proj · ${counts.createdIdeas} ideas · ${counts.creatorServices} svc`
                           : "—"}
                       </td>
                       <td className="py-3.5 px-3 text-[12px] text-[#5D635F] whitespace-nowrap">

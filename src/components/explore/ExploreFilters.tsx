@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Briefcase, Compass, Feather, Layers, Lightbulb, RotateCcw, Users } from "lucide-react";
+import { Briefcase, Compass, Layers, Lightbulb, RotateCcw, Users } from "lucide-react";
 import {
   EXPLORE_CONTENT_TABS,
   EXPLORE_DISCIPLINES,
@@ -19,7 +19,6 @@ interface ExploreFiltersProps {
   counts?: {
     creators: number;
     projects: number;
-    posts: number;
     services: number;
     ideas: number;
   };
@@ -31,8 +30,6 @@ function getTabIcon(tabId: ExploreContentType) {
       return <Users className="h-3.5 w-3.5" />;
     case "projects":
       return <Layers className="h-3.5 w-3.5" />;
-    case "posts":
-      return <Feather className="h-3.5 w-3.5" />;
     case "services":
       return <Briefcase className="h-3.5 w-3.5" />;
     case "ideas":
@@ -66,14 +63,12 @@ export function ExploreFilters({
             if (counts) {
               if (tab.id === "creators") countLabel = counts.creators;
               if (tab.id === "projects") countLabel = counts.projects;
-              if (tab.id === "posts") countLabel = counts.posts;
               if (tab.id === "services") countLabel = counts.services;
               if (tab.id === "ideas") countLabel = counts.ideas;
               if (tab.id === "all")
                 countLabel =
                   counts.creators +
                   counts.projects +
-                  counts.posts +
                   counts.services +
                   counts.ideas;
             }

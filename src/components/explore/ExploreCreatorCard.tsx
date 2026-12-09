@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowUpRight, MapPin, Sparkles } from "lucide-react";
-import { FeedAvatar } from "@/components/feed/FeedAvatar";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import type { ExploreCreatorItem } from "./exploreTypes";
 

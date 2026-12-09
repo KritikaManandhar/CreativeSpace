@@ -3,17 +3,14 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
-  Bookmark,
   GitBranch,
   Globe,
-  Heart,
   Layers,
-  MessageCircle,
   Music,
   Play,
   Sparkles,
 } from "lucide-react";
-import { FeedAvatar } from "@/components/feed/FeedAvatar";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
 import { resolveProjectPreviewMedia } from "@/lib/media-embeds";
 import type { ProjectGalleryAsset } from "@/data/mockProfiles";
@@ -115,21 +112,11 @@ export function resolveSafeCardMediaUrl(rawUrl: string | null | undefined): stri
 interface ProfileProjectCardProps {
   project: ProfileDisplayProject;
   onSelectProject: (project: ProfileDisplayProject) => void;
-  isLiked?: boolean;
-  isSaved?: boolean;
-  onToggleLike?: (projectId: string) => void;
-  onToggleSave?: (projectId: string) => void;
-  readOnly?: boolean;
 }
 
 export function ProfileProjectCard({
   project,
   onSelectProject,
-  isLiked = false,
-  isSaved = false,
-  onToggleLike,
-  onToggleSave,
-  readOnly = false,
 }: ProfileProjectCardProps) {
   const mediaInfo = resolveProjectPreviewMedia(project);
   const resolvedCover = mediaInfo.coverUrl || project.coverUrl;
@@ -139,10 +126,6 @@ export function ProfileProjectCard({
   useEffect(() => {
     setImageFailed(false);
   }, [safeCoverUrl]);
-
-  const initialLiked = Boolean(project.hasLiked);
-  const likesDelta = isLiked === initialLiked ? 0 : isLiked ? 1 : -1;
-  const likesDisplay = Math.max(0, project.likeCount + likesDelta);
 
   return (
     <article className="group flex flex-col rounded-[16px] border border-[#203B35]/15 bg-[#FAF8F3] p-3.5 transition-all duration-300 hover:border-[#203B35]/30 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.3)]">
@@ -288,70 +271,6 @@ export function ProfileProjectCard({
               {project.updatedAt}
             </span>
           </div>
-
-          {readOnly ? (
-            <div className="flex items-center gap-3 shrink-0 text-[12px] text-[#5D635F]">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Heart className="h-3.5 w-3.5 text-[#9DB5A5]" />
-                {likesDisplay}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onToggleLike?.(project.id)}
-                aria-pressed={isLiked}
-                aria-label={
-                  isLiked
-                    ? `Remove appreciation from ${project.title}`
-                    : `Appreciate ${project.title}`
-                }
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
-                  isLiked
-                    ? "bg-[#203B35]/10 text-[#203B35] font-medium"
-                    : "text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35]"
-                }`}
-              >
-                <Heart
-                  className={`h-3.5 w-3.5 ${
-                    isLiked ? "fill-[#203B35] text-[#203B35]" : ""
-                  }`}
-                />
-                <span className="tabular-nums">{likesDisplay}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectProject(project)}
-                aria-label={`Inspect project ${project.title}`}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35] transition-colors"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span className="tabular-nums">{project.commentCount}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleSave?.(project.id)}
-                aria-pressed={isSaved}
-                aria-label={
-                  isSaved
-                    ? `Remove ${project.title} from bookmarks`
-                    : `Bookmark ${project.title}`
-                }
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
-                  isSaved
-                    ? "bg-[#203B35] text-[#F6F3EB]"
-                    : "text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35]"
-                }`}
-              >
-                <Bookmark
-                  className={`h-3.5 w-3.5 ${isSaved ? "fill-current" : ""}`}
-                />
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </article>

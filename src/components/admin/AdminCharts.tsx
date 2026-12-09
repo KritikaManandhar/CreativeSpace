@@ -322,7 +322,7 @@ export function UserGrowthChart({ data }: { data: UserGrowthPoint[] }) {
 export function ContentGrowthChart({ data }: { data: ContentGrowthPoint[] }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const maxTotal = Math.max(4, ...data.map((d) => d.total));
+  const maxTotal = Math.max(4, ...data.map((d) => d.ideas + d.projects + d.services));
   const groupW = data.length > 0 ? CHART_PLOT_W / data.length : CHART_PLOT_W;
   const barW = Math.min(34, groupW * 0.56);
 
@@ -332,11 +332,10 @@ export function ContentGrowthChart({ data }: { data: ContentGrowthPoint[] }) {
     <ChartCardShell
       eyebrow="Creative Output"
       title="Content Growth"
-      subtitle="Ideas, projects, posts, and services published"
+      subtitle="Ideas, projects, and services published"
       legend={[
         { label: "Ideas", color: "#C8BDE0" },
         { label: "Projects", color: "#203B35" },
-        { label: "Posts", color: "#9DB5A5" },
         { label: "Services", color: "#5D635F" },
       ]}
       readout={
@@ -348,7 +347,6 @@ export function ContentGrowthChart({ data }: { data: ContentGrowthPoint[] }) {
             <span className="flex flex-wrap items-center gap-2.5 text-[12px]">
               <span>Ideas: <strong>{inspected.ideas}</strong></span>
               <span>Projects: <strong>{inspected.projects}</strong></span>
-              <span>Posts: <strong>{inspected.posts}</strong></span>
               <span>Services: <strong>{inspected.services}</strong></span>
             </span>
           </>
@@ -370,7 +368,6 @@ export function ContentGrowthChart({ data }: { data: ContentGrowthPoint[] }) {
           const segments = [
             { value: pt.ideas, color: "#C8BDE0" },
             { value: pt.projects, color: "#203B35" },
-            { value: pt.posts, color: "#9DB5A5" },
             { value: pt.services, color: "#5D635F" },
           ];
 
@@ -382,7 +379,7 @@ export function ContentGrowthChart({ data }: { data: ContentGrowthPoint[] }) {
               key={pt.label}
               {...getBucketA11yProps(
                 idx,
-                `${pt.label}: ${pt.ideas} ideas, ${pt.projects} projects, ${pt.posts} posts, ${pt.services} services`,
+                `${pt.label}: ${pt.ideas} ideas, ${pt.projects} projects, ${pt.services} services`,
                 hoveredIdx,
                 setHoveredIdx
               )}

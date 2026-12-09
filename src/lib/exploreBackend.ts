@@ -13,7 +13,6 @@ import type {
   ExploreCreatorItem,
   ExploreIdeaItem,
   ExploreIdeaRoleItem,
-  ExplorePostItem,
   ExploreProjectItem,
   ExploreServiceItem,
 } from "@/components/explore/exploreTypes";
@@ -51,12 +50,11 @@ function calculateCompensationSummary(roles: ExploreIdeaRoleItem[]): string | nu
 export async function getExploreInitialData(): Promise<{
   projects: ExploreProjectItem[];
   creators: ExploreCreatorItem[];
-  posts: ExplorePostItem[];
   services: ExploreServiceItem[];
   ideas: ExploreIdeaItem[];
 }> {
   try {
-    const [dbProjects, dbUsers, dbPosts, dbServices, dbIdeas] = await Promise.all([
+    const [dbProjects, dbUsers, dbServices, dbIdeas] = await Promise.all([
       // 01. Projects: Public projects with creator and assets
       prisma.project.findMany({
         where: { visibility: Visibility.Public },
@@ -117,39 +115,6 @@ export async function getExploreInitialData(): Promise<{
           },
         },
         orderBy: [{ followers: { _count: "desc" } }, { createdAt: "desc" }],
-        take: 30,
-      }),
-
-      // 03. Posts: Published community posts
-      prisma.post.findMany({
-        where: {
-          status: "Published",
-          visibility: "Public",
-        },
-        include: {
-          creator: {
-            select: {
-              id: true,
-              username: true,
-              displayName: true,
-              avatarUrl: true,
-            },
-          },
-          media: {
-            orderBy: { order: "asc" },
-            take: 1,
-          },
-          tags: {
-            include: { tag: true },
-          },
-          _count: {
-            select: {
-              likes: true,
-              comments: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
         take: 30,
       }),
 
@@ -338,31 +303,6 @@ export async function getExploreInitialData(): Promise<{
       };
     }));
 
-    // Map DB Posts to ExplorePostItem
-    const mappedDbPosts: ExplorePostItem[] = dbPosts.map((post) => {
-      let kind = "Process Log";
-      if (post.type === "CollaborationCall") kind = "Collaboration Call";
-      else if (post.type === "BehindTheScenes") kind = "Studio Note";
-      else if (post.type === "WorkShowcase") kind = "Milestone";
-      else if (post.type === "CreativeDiscussion") kind = "Critique Request";
-
-      return {
-        id: post.id,
-        kind,
-        title: post.title,
-        content: post.description || "",
-        discipline: post.category || "Creative Practice",
-        coverUrl: sanitizeExploreImageUrl(post.media[0]?.thumbnailUrl) ?? sanitizeExploreImageUrl(post.media[0]?.fileUrl),
-        tags: post.tags.map((t) => t.tag.name),
-        likesCount: post._count.likes,
-        commentsCount: post._count.comments,
-        authorUsername: post.creator.username,
-        authorDisplayName: post.creator.displayName || post.creator.username,
-        authorAvatarUrl: post.creator.avatarUrl,
-        createdAt: post.createdAt.toISOString(),
-      };
-    });
-
     // Map DB Services to ExploreServiceItem
     const mappedDbServices: ExploreServiceItem[] = dbServices.map((s) => ({
       id: s.id,
@@ -397,8 +337,6 @@ export async function getExploreInitialData(): Promise<{
 
     const mockProjects: ExploreProjectItem[] = [];
 
-    const mockPosts: ExplorePostItem[] = [];
-
     const mockServices: ExploreServiceItem[] = [];
 
     // Combine creators without duplicating usernames
@@ -412,10 +350,6 @@ export async function getExploreInitialData(): Promise<{
     const finalProjects =
       mappedDbProjects.length > 0 ? [...mappedDbProjects, ...mockProjects] : mockProjects;
 
-    // Combine posts (real DB posts first, followed by mock posts)
-    const finalPosts =
-      mappedDbPosts.length > 0 ? [...mappedDbPosts, ...mockPosts] : mockPosts;
-
     // Combine services (real DB services first, followed by mock services)
     const finalServices =
       mappedDbServices.length > 0 ? [...mappedDbServices, ...mockServices] : mockServices;
@@ -426,7 +360,6 @@ export async function getExploreInitialData(): Promise<{
     return {
       projects: finalProjects,
       creators: finalCreators,
-      posts: finalPosts,
       services: finalServices,
       ideas: finalIdeas,
     };
@@ -435,7 +368,6 @@ export async function getExploreInitialData(): Promise<{
     return {
       projects: [],
       creators: [],
-      posts: [],
       services: [],
       ideas: [],
     };
