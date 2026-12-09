@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CreateIdeaRoleInputSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { logIdeaActivity } from "@/lib/ideas";
+import { logIdeaActivity, revalidateIdeaPaths } from "@/lib/ideas";
 import { IdeaActivityAction, IdeaParticipantStatus, Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     const idea = await prisma.idea.findUnique({
       where: { id },
-      select: { ownerId: true },
+      select: { ownerId: true, owner: { select: { username: true } } },
     });
 
     if (!idea) {
@@ -55,7 +55,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         skills: validated.skills,
         quantityNeeded: validated.quantityNeeded,
         compensationType: validated.compensationType,
-        compensationAmount: validated.compensationAmount != null ? new Prisma.Decimal(validated.compensationAmount) : undefined,
+        compensationAmount:
+          validated.compensationAmount === null
+            ? null
+            : validated.compensationAmount !== undefined
+            ? new Prisma.Decimal(validated.compensationAmount)
+            : undefined,
         compensationCurrency: validated.compensationCurrency,
         compensationRateType: validated.compensationRateType,
       },
@@ -65,6 +70,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       roleId: updatedRole.id,
       title: updatedRole.title,
     });
+
+    revalidateIdeaPaths(id, idea.owner?.username);
 
     return apiSuccess({
       ...updatedRole,
@@ -86,7 +93,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     const idea = await prisma.idea.findUnique({
       where: { id },
-      select: { ownerId: true },
+      select: { ownerId: true, owner: { select: { username: true } } },
     });
 
     if (!idea) {
@@ -127,6 +134,8 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       roleId,
       title: role.title,
     });
+
+    revalidateIdeaPaths(id, idea.owner?.username);
 
     return apiSuccess({ deleted: true });
   } catch (err) {

@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import {
   IdeaStatus,
@@ -156,4 +157,15 @@ export async function notifyIdeaUser({
     console.error("Failed to create idea notification:", err);
     return null;
   }
+}
+
+/** Revalidates cached profile, dashboard, and idea routes after an idea mutation. */
+export function revalidateIdeaPaths(ideaId: string, ownerUsername?: string | null) {
+  if (ownerUsername) {
+    revalidatePath(`/profile/${ownerUsername}`);
+  }
+  revalidatePath("/profile/[username]", "page");
+  revalidatePath("/dashboard", "page");
+  revalidatePath("/ideas", "page");
+  revalidatePath(`/ideas/${ideaId}`, "page");
 }

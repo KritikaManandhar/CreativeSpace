@@ -77,6 +77,36 @@ function formatIdeaOverallCompensation(
   return "Open to negotiation";
 }
 
+function getRoleAvailability(
+  role: ProfileDisplayIdeaRole & { roleIds?: string[] },
+  participants: ProfileDisplayIdea["participants"],
+  currentUserId?: string | null
+) {
+  const roleIdsSet = new Set(
+    role.roleIds && role.roleIds.length > 0 ? role.roleIds : [role.id]
+  );
+  const normalizedTitle = (role.title || "").trim().toLowerCase();
+  const matchingParticipants = (participants || []).filter(
+    (p) =>
+      roleIdsSet.has(p.roleId) ||
+      (normalizedTitle.length > 0 &&
+        (p.roleTitle || "").trim().toLowerCase() === normalizedTitle)
+  );
+  const accepted = Math.max(role.acceptedCount ?? 0, matchingParticipants.length);
+  const isFilled = accepted >= role.quantityNeeded || role.isOpen === false;
+  const isViewerAcceptedForRole = Boolean(
+    currentUserId &&
+      matchingParticipants.some((p) => p.user.id === currentUserId)
+  );
+
+  return {
+    accepted,
+    isFilled,
+    isOpen: !isFilled,
+    isViewerAcceptedForRole,
+  };
+}
+
 export function ProfileIdeaDetailModal({
   idea,
   currentUserId,
@@ -135,11 +165,14 @@ export function ProfileIdeaDetailModal({
   const acceptedCollaboratorsCount =
     idea.activeParticipantsCount ?? (idea.participants?.length ?? 0);
 
-  const openRoles = displayRoles.filter((r) => {
-    if (r.isOpen !== undefined) return r.isOpen;
-    const accepted = r.acceptedCount ?? 0;
-    return accepted < r.quantityNeeded;
-  });
+  const isViewerAcceptedParticipant = Boolean(
+    currentUserId &&
+      idea.participants?.some((p) => p.user.id === currentUserId)
+  );
+
+  const openRoles = displayRoles.filter(
+    (r) => getRoleAvailability(r, idea.participants, currentUserId).isOpen
+  );
 
   const openRolesCount = openRoles.length;
 
@@ -150,11 +183,16 @@ export function ProfileIdeaDetailModal({
       ? acceptedCollaboratorsCount + 1
       : 1;
 
-  const handleOpenApply = (targetRole?: ProfileDisplayIdeaRole) => {
+  const handleOpenApply = (targetRole?: ProfileDisplayIdeaRole & { roleIds?: string[] }) => {
+    if (isViewerAcceptedParticipant) return;
     if (targetRole) {
+      if (!getRoleAvailability(targetRole, idea.participants, currentUserId).isOpen) {
+        return;
+      }
       setSelectedRoleForApply(targetRole);
     } else {
-      setSelectedRoleForApply(openRoles[0] || displayRoles[0] || null);
+      if (openRoles.length === 0) return;
+      setSelectedRoleForApply(openRoles[0]);
     }
     setApplyModalOpen(true);
   };
@@ -287,9 +325,11 @@ export function ProfileIdeaDetailModal({
 
                     <div className="space-y-3.5">
                       {displayRoles.map((r) => {
-                        const accepted = r.acceptedCount ?? 0;
-                        const isRoleOpen =
-                          r.isOpen !== undefined ? r.isOpen : accepted < r.quantityNeeded;
+                        const { accepted, isOpen: isRoleOpen } = getRoleAvailability(
+                          r,
+                          idea.participants,
+                          currentUserId
+                        );
 
                         return (
                           <div
@@ -353,11 +393,30 @@ export function ProfileIdeaDetailModal({
                               <div className="pt-2 flex justify-end">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenApply(r)}
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#203B35] px-4 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-xs"
+                                  disabled={isViewerAcceptedParticipant}
+                                  aria-disabled={isViewerAcceptedParticipant}
+                                  onClick={() => {
+                                    if (!isViewerAcceptedParticipant) {
+                                      handleOpenApply(r);
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                                    isViewerAcceptedParticipant
+                                      ? "bg-stone-200 text-stone-500 border border-stone-300 cursor-not-allowed opacity-80"
+                                      : "bg-[#203B35] text-[#FAF8F3] hover:bg-[#162A26] shadow-xs"
+                                  }`}
                                 >
-                                  <Send className="h-3.5 w-3.5" />
-                                  <span>Apply for this Role</span>
+                                  {isViewerAcceptedParticipant ? (
+                                    <>
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      <span>Already Collaborating</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Send className="h-3.5 w-3.5" />
+                                      <span>Apply for this Role</span>
+                                    </>
+                                  )}
                                 </button>
                               </div>
                             )}
@@ -500,7 +559,15 @@ export function ProfileIdeaDetailModal({
                     </div>
 
                     <div className="space-y-4">
-                      {displayRoles.map((r) => (
+                      {displayRoles.map((r) => {
+                        const {
+                          accepted,
+                          isFilled: isRoleFilled,
+                          isViewerAcceptedForRole,
+                        } = getRoleAvailability(r, idea.participants, currentUserId);
+                        const isApplyDisabled = isRoleFilled || isViewerAcceptedParticipant;
+
+                        return (
                         <div
                           key={r.id}
                           className="rounded-2xl border border-[#203B35]/15 bg-[#F6F3EB] p-4 sm:p-5 space-y-3.5"
@@ -511,17 +578,56 @@ export function ProfileIdeaDetailModal({
                                 {r.title}
                               </h4>
                               <p className="text-[12px] text-[#5D635F] mt-0.5">
-                                {r.quantityNeeded} {r.quantityNeeded === 1 ? "person" : "people"} needed
+                                {accepted > 0
+                                  ? `${accepted} of ${r.quantityNeeded} ${
+                                      r.quantityNeeded === 1 ? "person" : "people"
+                                    } accepted`
+                                  : `${r.quantityNeeded} ${
+                                      r.quantityNeeded === 1 ? "person" : "people"
+                                    } needed`}
                               </p>
                             </div>
                             {!isOwner && isRecruiting && (
                               <button
                                 type="button"
-                                onClick={() => handleOpenApply(r)}
-                                className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-[#203B35] px-3 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-xs"
+                                disabled={isApplyDisabled}
+                                aria-disabled={isApplyDisabled}
+                                onClick={() => {
+                                  if (!isApplyDisabled) {
+                                    handleOpenApply(r);
+                                  }
+                                }}
+                                title={
+                                  isViewerAcceptedForRole
+                                    ? "Your application for this role was already accepted"
+                                    : isRoleFilled
+                                    ? "This role is already filled by the required number of accepted applicants"
+                                    : isViewerAcceptedParticipant
+                                    ? "You are already an accepted collaborator on this idea"
+                                    : `Apply for ${r.title}`
+                                }
+                                className={`shrink-0 inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                  isApplyDisabled
+                                    ? "bg-stone-200 text-stone-500 border border-stone-300 cursor-not-allowed opacity-80"
+                                    : "bg-[#203B35] text-[#FAF8F3] hover:bg-[#162A26] shadow-xs"
+                                }`}
                               >
-                                <Send className="h-3 w-3" />
-                                <span>Apply</span>
+                                {isViewerAcceptedForRole ? (
+                                  <>
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    <span>Accepted</span>
+                                  </>
+                                ) : isRoleFilled ? (
+                                  <>
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    <span>Role Filled</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Send className="h-3 w-3" />
+                                    <span>Apply</span>
+                                  </>
+                                )}
                               </button>
                             )}
                           </div>
@@ -559,7 +665,8 @@ export function ProfileIdeaDetailModal({
                             </div>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -660,11 +767,30 @@ export function ProfileIdeaDetailModal({
                       openRolesCount > 0 ? (
                         <button
                           type="button"
-                          onClick={() => handleOpenApply()}
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#203B35] px-4 py-3 text-sm font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-md hover:shadow-lg"
+                          disabled={isViewerAcceptedParticipant}
+                          aria-disabled={isViewerAcceptedParticipant}
+                          onClick={() => {
+                            if (!isViewerAcceptedParticipant) {
+                              handleOpenApply();
+                            }
+                          }}
+                          className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors ${
+                            isViewerAcceptedParticipant
+                              ? "bg-stone-200 text-stone-500 border border-stone-300 cursor-not-allowed opacity-80"
+                              : "bg-[#203B35] text-[#FAF8F3] hover:bg-[#162A26] shadow-md hover:shadow-lg"
+                          }`}
                         >
-                          <Send className="h-4 w-4" />
-                          <span>Apply for Open Role</span>
+                          {isViewerAcceptedParticipant ? (
+                            <>
+                              <CheckCircle2 className="h-4 w-4" />
+                              <span>Already Collaborating</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="h-4 w-4" />
+                              <span>Apply for Open Role</span>
+                            </>
+                          )}
                         </button>
                       ) : (
                         <div className="rounded-xl bg-[#FAF8F3] p-3 text-center text-xs text-[#5D635F] border border-[#203B35]/10">
@@ -676,14 +802,44 @@ export function ProfileIdeaDetailModal({
                         This collaboration has concluded successfully. Applications are closed.
                       </div>
                     ) : isRecruiting ? (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenApply()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#203B35] px-4 py-3 text-sm font-semibold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-md hover:shadow-lg"
-                      >
-                        <Send className="h-4 w-4" />
-                        <span>Apply to Collaborate</span>
-                      </button>
+                      (() => {
+                        const isSidebarApplyDisabled =
+                          openRolesCount === 0 || isViewerAcceptedParticipant;
+                        return (
+                          <button
+                            type="button"
+                            disabled={isSidebarApplyDisabled}
+                            aria-disabled={isSidebarApplyDisabled}
+                            onClick={() => {
+                              if (!isSidebarApplyDisabled) {
+                                handleOpenApply();
+                              }
+                            }}
+                            className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors ${
+                              isSidebarApplyDisabled
+                                ? "bg-stone-200 text-stone-500 border border-stone-300 cursor-not-allowed opacity-80"
+                                : "bg-[#203B35] text-[#FAF8F3] hover:bg-[#162A26] shadow-md hover:shadow-lg"
+                            }`}
+                          >
+                            {isViewerAcceptedParticipant ? (
+                              <>
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>Already Collaborating</span>
+                              </>
+                            ) : openRolesCount === 0 ? (
+                              <>
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>All Roles Filled</span>
+                              </>
+                            ) : (
+                              <>
+                                <Send className="h-4 w-4" />
+                                <span>Apply to Collaborate</span>
+                              </>
+                            )}
+                          </button>
+                        );
+                      })()
                     ) : (
                       <div className="rounded-xl bg-[#FAF8F3] p-3 text-center text-xs text-[#5D635F] border border-[#203B35]/10">
                         This creative idea is currently {idea.status.toLowerCase()} and is not
@@ -758,7 +914,7 @@ export function ProfileIdeaDetailModal({
           ideaId={idea.id}
           ideaTitle={idea.title}
           role={selectedRoleForApply}
-          roles={openRoles.length > 0 ? openRoles : displayRoles}
+          roles={openRoles}
           initialRoleId={selectedRoleForApply?.id}
           onClose={() => setApplyModalOpen(false)}
           onSuccess={handleApplySuccess}

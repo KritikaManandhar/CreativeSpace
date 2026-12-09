@@ -8,6 +8,7 @@ import {
   isMessagingReadOnly,
   notifyIdeaUser,
 } from "@/lib/ideas";
+import { decodeIdeaMessage } from "@/lib/ideaMessageCodec";
 import { IdeaParticipantStatus, IdeaStatus, NotificationType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -78,11 +79,29 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       });
     }
 
+    const groupMessages = conversation.messages.flatMap((m) => {
+      const decoded = decodeIdeaMessage(m.content);
+      if (decoded.scope.kind !== "group") return [];
+      return [
+        {
+          ...m,
+          content: decoded.content,
+          ...(decoded.attachmentUrl
+            ? {
+                attachmentUrl: decoded.attachmentUrl,
+                attachmentType: decoded.attachmentType,
+                attachmentCaption: decoded.attachmentCaption,
+              }
+            : {}),
+        },
+      ];
+    });
+
     return apiSuccess({
       conversationId: conversation.id,
       ideaId: id,
       isReadOnly: ideaStatus ? isMessagingReadOnly(ideaStatus) : false,
-      messages: conversation.messages,
+      messages: groupMessages,
     });
   } catch (err) {
     return handleApiError(err);

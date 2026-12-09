@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ChangeIdeaStatusSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { isAllowedStatusTransition, logIdeaActivity, notifyIdeaUser } from "@/lib/ideas";
+import { isAllowedStatusTransition, logIdeaActivity, notifyIdeaUser, revalidateIdeaPaths } from "@/lib/ideas";
 import {
   IdeaActivityAction,
   IdeaParticipantStatus,
@@ -73,6 +73,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     const updated = await prisma.idea.update({
       where: { id },
       data: { status: nextStatus },
+      include: { owner: { select: { username: true } } },
     });
 
     // Milestone logging
@@ -97,6 +98,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         });
       }
     }
+
+    revalidateIdeaPaths(id, updated.owner?.username);
 
     return apiSuccess({
       id: updated.id,

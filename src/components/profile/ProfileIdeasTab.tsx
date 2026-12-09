@@ -220,7 +220,11 @@ export function ProfileIdeasTab({
 
       {/* Detail Modal / Popup */}
       <ProfileIdeaDetailModal
-        idea={selectedIdea}
+        idea={
+          selectedIdea
+            ? normalizedIdeas.find((i) => i.id === selectedIdea.id) ?? selectedIdea
+            : null
+        }
         currentUserId={currentUserId}
         perspective={perspective}
         onClose={() => setSelectedIdea(null)}

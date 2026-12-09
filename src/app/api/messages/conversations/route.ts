@@ -3,7 +3,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { isMessagingReadOnly } from "@/lib/ideas";
-import { IdeaParticipantStatus, IdeaStatus, BookingStatus } from "@prisma/client";
+import { decodeIdeaMessage } from "@/lib/ideaMessageCodec";
+import {
+  IdeaParticipantStatus,
+  IdeaStatus,
+  BookingStatus,
+} from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -220,12 +225,86 @@ export async function GET(req: NextRequest) {
 
     const unifiedList: any[] = [];
 
+    type MergedIdeaMsgEntry = {
+      id: string;
+      createdAt: Date;
+      sender: {
+        id: string;
+        username: string;
+        displayName: string;
+        avatarUrl: string | null;
+      };
+      decoded: ReturnType<typeof decodeIdeaMessage>;
+    };
+
+    const formatLatestMessagePayload = (entry: MergedIdeaMsgEntry | null) =>
+      entry
+        ? {
+            id: entry.id,
+            senderId: entry.sender.id,
+            senderName: entry.sender.displayName,
+            senderHandle: entry.sender.username,
+            content: entry.decoded.content,
+            timestamp: new Date(entry.createdAt).toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+            }),
+            timestampMs: new Date(entry.createdAt).getTime(),
+            ...(entry.decoded.attachmentUrl
+              ? {
+                  attachmentUrl: entry.decoded.attachmentUrl,
+                  attachmentType: entry.decoded.attachmentType,
+                  attachmentCaption: entry.decoded.attachmentCaption,
+                }
+              : {}),
+          }
+        : null;
+
+    // Group applications by (ideaId, applicantId) so owner and applicant share one 1-on-1 chat per Idea
+    const appsByIdeaUser = new Map<string, typeof dbApplications>();
+    for (const app of dbApplications) {
+      const key = `${app.idea.id}:${app.applicantId}`;
+      const list = appsByIdeaUser.get(key) || [];
+      list.push(app);
+      appsByIdeaUser.set(key, list);
+    }
+
+    const pickPrimaryApp = (apps: typeof dbApplications) =>
+      apps.find((a) => a.status !== "Rejected" && a.status !== "Withdrawn") || apps[0];
+
+    const emittedIdeaDirectPairs = new Set<string>();
+
     // Transform Idea Group conversations
     for (const idea of dbIdeas) {
       const isOwner = idea.ownerId === user.id;
       const isReadOnly = isMessagingReadOnly(idea.status);
-      const messages = idea.conversation?.messages || [];
-      const latestMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+      const rawMessages = idea.conversation?.messages || [];
+
+      const decodedGroupMessages: Array<{
+        raw: (typeof rawMessages)[number];
+        decoded: ReturnType<typeof decodeIdeaMessage>;
+      }> = [];
+      const collabDirectByParticipant = new Map<
+        string,
+        Array<{ raw: (typeof rawMessages)[number]; decoded: ReturnType<typeof decodeIdeaMessage> }>
+      >();
+
+      for (const m of rawMessages) {
+        const decoded = decodeIdeaMessage(m.content);
+        if (decoded.scope.kind === "group") {
+          decodedGroupMessages.push({ raw: m, decoded });
+        } else if (decoded.scope.kind === "collab_direct") {
+          const list = collabDirectByParticipant.get(decoded.scope.participantUserId) || [];
+          list.push({ raw: m, decoded });
+          collabDirectByParticipant.set(decoded.scope.participantUserId, list);
+        }
+      }
+
+      const latestMessageEntry =
+        decodedGroupMessages.length > 0
+          ? decodedGroupMessages[decodedGroupMessages.length - 1]
+          : null;
+      const latestMessage = latestMessageEntry?.raw || null;
 
       const otherParticipants = isOwner
         ? idea.participants.map((p) => ({
@@ -259,6 +338,8 @@ export async function GET(req: NextRequest) {
         sourceType: "idea",
         sourceRecordId: idea.id,
         ideaId: idea.id,
+        ideaStatus: idea.status,
+        ideaCategory: idea.category,
         isIndividual: false,
         ideaRelation: isOwner ? "my_idea" : "joined_idea",
         title: idea.title,
@@ -278,20 +359,28 @@ export async function GET(req: NextRequest) {
               role: "Idea Owner",
             },
         allParticipants: otherParticipants,
-        latestMessage: latestMessage
-          ? {
-              id: latestMessage.id,
-              senderId: latestMessage.sender.id,
-              senderName: latestMessage.sender.displayName,
-              senderHandle: latestMessage.sender.username,
-              content: latestMessage.content,
-              timestamp: new Date(latestMessage.createdAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              }),
-              timestampMs: new Date(latestMessage.createdAt).getTime(),
-            }
-          : null,
+        latestMessage:
+          latestMessage && latestMessageEntry
+            ? {
+                id: latestMessage.id,
+                senderId: latestMessage.sender.id,
+                senderName: latestMessage.sender.displayName,
+                senderHandle: latestMessage.sender.username,
+                content: latestMessageEntry.decoded.content,
+                timestamp: new Date(latestMessage.createdAt).toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                }),
+                timestampMs: new Date(latestMessage.createdAt).getTime(),
+                ...(latestMessageEntry.decoded.attachmentUrl
+                  ? {
+                      attachmentUrl: latestMessageEntry.decoded.attachmentUrl,
+                      attachmentType: latestMessageEntry.decoded.attachmentType,
+                      attachmentCaption: latestMessageEntry.decoded.attachmentCaption,
+                    }
+                  : {}),
+              }
+            : null,
         latestActivityAt: latestMessage
           ? new Date(latestMessage.createdAt).getTime()
           : new Date(idea.updatedAt).getTime(),
@@ -313,29 +402,85 @@ export async function GET(req: NextRequest) {
         detailUrl: `/ideas/${idea.id}`,
       });
 
-      // Also create authorized 1-on-1 conversations between Owner and each Accepted Collaborator
+      // Also create a single unified 1-on-1 conversation between Owner and each Accepted Collaborator
+      // (merging any prior Application inquiry messages so they share one continuous chat)
       if (isOwner) {
-        // Owner can message each accepted collaborator 1-on-1
+        const uniqueParticipants = new Map<
+          string,
+          { user: (typeof idea.participants)[number]["user"]; roles: string[] }
+        >();
         for (const participant of idea.participants) {
+          const existing = uniqueParticipants.get(participant.user.id);
+          const roleTitle = participant.role?.title || "Accepted Collaborator";
+          if (existing) {
+            if (!existing.roles.includes(roleTitle)) existing.roles.push(roleTitle);
+          } else {
+            uniqueParticipants.set(participant.user.id, {
+              user: participant.user,
+              roles: [roleTitle],
+            });
+          }
+        }
+
+        for (const [participantUserId, entry] of Array.from(uniqueParticipants.entries())) {
+          const pairKey = `${idea.id}:${participantUserId}`;
+          emittedIdeaDirectPairs.add(pairKey);
+
+          const matchingApps = appsByIdeaUser.get(pairKey) || [];
+          const primaryApp = matchingApps.length > 0 ? pickPrimaryApp(matchingApps) : null;
+          const directThread = collabDirectByParticipant.get(participantUserId) || [];
+
+          const mergedEntries: MergedIdeaMsgEntry[] = [
+            ...directThread.map((d) => ({
+              id: d.raw.id,
+              createdAt: d.raw.createdAt,
+              sender: d.raw.sender,
+              decoded: d.decoded,
+            })),
+            ...matchingApps.flatMap((a) =>
+              (a.messages || []).map((m) => ({
+                id: m.id,
+                createdAt: m.createdAt,
+                sender: m.sender,
+                decoded: decodeIdeaMessage(m.content),
+              }))
+            ),
+          ].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+          const latestDirect =
+            mergedEntries.length > 0 ? mergedEntries[mergedEntries.length - 1] : null;
+          const roleLabel = entry.roles.join(", ");
+
           unifiedList.push({
-            id: `conv-collab-direct-${idea.id}-${participant.user.id}`,
+            id: `conv-collab-direct-${idea.id}-${participantUserId}`,
             sourceType: "collaborator_direct",
             sourceRecordId: idea.id,
             ideaId: idea.id,
+            ideaStatus: idea.status,
+            ideaCategory: idea.category,
+            ...(primaryApp ? { applicationId: primaryApp.id } : {}),
+            ...(matchingApps.length > 0 ? { applicationIds: matchingApps.map((a) => a.id) } : {}),
             isIndividual: true,
             ideaRelation: "my_idea",
             title: idea.title,
-            subtitle: `Direct · ${participant.user.displayName} (${participant.role?.title || "Collaborator"})`,
+            subtitle: `Direct · ${entry.user.displayName} (${roleLabel})`,
             otherParty: {
-              id: participant.user.id,
-              name: participant.user.displayName,
-              handle: participant.user.username,
-              avatarUrl: participant.user.avatarUrl,
-              role: participant.role?.title || "Accepted Collaborator",
+              id: entry.user.id,
+              name: entry.user.displayName,
+              handle: entry.user.username,
+              avatarUrl: entry.user.avatarUrl,
+              role: roleLabel,
             },
-            latestMessage: null,
-            latestActivityAt: new Date(idea.updatedAt).getTime(),
-            latestActivityDisplay: "Direct channel",
+            latestMessage: formatLatestMessagePayload(latestDirect),
+            latestActivityAt: latestDirect
+              ? new Date(latestDirect.createdAt).getTime()
+              : new Date(idea.updatedAt).getTime(),
+            latestActivityDisplay: latestDirect
+              ? new Date(latestDirect.createdAt).toLocaleDateString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                })
+              : "Direct channel",
             unreadCount: 0,
             statusBadge: {
               label: isReadOnly ? "Archived · Read Only" : "Direct Collaborator",
@@ -349,12 +494,43 @@ export async function GET(req: NextRequest) {
           });
         }
       } else {
-        // Accepted collaborator can message the Owner 1-on-1 (NOT other collaborators!)
+        // Accepted collaborator shares one unified 1-on-1 channel with the Owner (NOT other collaborators!)
+        const pairKey = `${idea.id}:${user.id}`;
+        emittedIdeaDirectPairs.add(pairKey);
+
+        const matchingApps = appsByIdeaUser.get(pairKey) || [];
+        const primaryApp = matchingApps.length > 0 ? pickPrimaryApp(matchingApps) : null;
+        const directThread = collabDirectByParticipant.get(user.id) || [];
+
+        const mergedEntries: MergedIdeaMsgEntry[] = [
+          ...directThread.map((d) => ({
+            id: d.raw.id,
+            createdAt: d.raw.createdAt,
+            sender: d.raw.sender,
+            decoded: d.decoded,
+          })),
+          ...matchingApps.flatMap((a) =>
+            (a.messages || []).map((m) => ({
+              id: m.id,
+              createdAt: m.createdAt,
+              sender: m.sender,
+              decoded: decodeIdeaMessage(m.content),
+            }))
+          ),
+        ].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+        const latestDirect =
+          mergedEntries.length > 0 ? mergedEntries[mergedEntries.length - 1] : null;
+
         unifiedList.push({
           id: `conv-collab-direct-${idea.id}-${user.id}`,
           sourceType: "collaborator_direct",
           sourceRecordId: idea.id,
           ideaId: idea.id,
+          ideaStatus: idea.status,
+          ideaCategory: idea.category,
+          ...(primaryApp ? { applicationId: primaryApp.id } : {}),
+          ...(matchingApps.length > 0 ? { applicationIds: matchingApps.map((a) => a.id) } : {}),
           isIndividual: true,
           ideaRelation: "joined_idea",
           title: idea.title,
@@ -366,9 +542,16 @@ export async function GET(req: NextRequest) {
             avatarUrl: idea.owner.avatarUrl,
             role: "Idea Owner",
           },
-          latestMessage: null,
-          latestActivityAt: new Date(idea.updatedAt).getTime(),
-          latestActivityDisplay: "Direct channel",
+          latestMessage: formatLatestMessagePayload(latestDirect),
+          latestActivityAt: latestDirect
+            ? new Date(latestDirect.createdAt).getTime()
+            : new Date(idea.updatedAt).getTime(),
+          latestActivityDisplay: latestDirect
+            ? new Date(latestDirect.createdAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })
+            : "Direct channel",
           unreadCount: 0,
           statusBadge: {
             label: isReadOnly ? "Archived · Read Only" : "Direct Collaborator",
@@ -383,16 +566,32 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Transform Application 1-on-1 conversations
-    for (const app of dbApplications) {
+    // Transform Application 1-on-1 conversations (one per Idea + Applicant pair; skipped if already unified above)
+    for (const [pairKey, apps] of Array.from(appsByIdeaUser.entries())) {
+      if (emittedIdeaDirectPairs.has(pairKey)) continue;
+
+      const app = pickPrimaryApp(apps);
       const isOwner = app.idea.owner.id === user.id;
       const isApplicant = app.applicantId === user.id;
 
       // Permission check: only owner and applicant
       if (!isOwner && !isApplicant) continue;
 
-      const msgs = app.messages || [];
-      const latestMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+      const mergedAppEntries: MergedIdeaMsgEntry[] = apps
+        .flatMap((a) =>
+          (a.messages || []).map((m) => ({
+            id: m.id,
+            createdAt: m.createdAt,
+            sender: m.sender,
+            decoded: decodeIdeaMessage(m.content),
+          }))
+        )
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+      const latestEntry =
+        mergedAppEntries.length > 0
+          ? mergedAppEntries[mergedAppEntries.length - 1]
+          : null;
 
       const otherParty = isOwner
         ? {
@@ -410,38 +609,32 @@ export async function GET(req: NextRequest) {
             role: "Idea Owner",
           };
 
-      const isReadOnly = app.status === "Rejected" || app.status === "Withdrawn";
+      const isIdeaClosed = isMessagingReadOnly(app.idea.status);
+      const allTerminal = apps.every(
+        (a) => a.status === "Rejected" || a.status === "Withdrawn"
+      );
+      const isReadOnly = allTerminal || isIdeaClosed;
 
       unifiedList.push({
         id: `conv-app-${app.id}`,
         sourceType: "application",
         sourceRecordId: app.id,
         ideaId: app.idea.id,
+        ideaStatus: app.idea.status,
+        ideaCategory: app.idea.category,
         applicationId: app.id,
+        applicationIds: apps.map((a) => a.id),
         isIndividual: true,
         ideaRelation: isOwner ? "my_idea" : "joined_idea",
         title: app.idea.title,
-        subtitle: `Application · ${app.role.title}`,
+        subtitle: `Direct · ${app.role.title}`,
         otherParty,
-        latestMessage: latestMsg
-          ? {
-              id: latestMsg.id,
-              senderId: latestMsg.sender.id,
-              senderName: latestMsg.sender.displayName,
-              senderHandle: latestMsg.sender.username,
-              content: latestMsg.content,
-              timestamp: new Date(latestMsg.createdAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              }),
-              timestampMs: new Date(latestMsg.createdAt).getTime(),
-            }
-          : null,
-        latestActivityAt: latestMsg
-          ? new Date(latestMsg.createdAt).getTime()
+        latestMessage: formatLatestMessagePayload(latestEntry),
+        latestActivityAt: latestEntry
+          ? new Date(latestEntry.createdAt).getTime()
           : new Date(app.updatedAt).getTime(),
-        latestActivityDisplay: latestMsg
-          ? new Date(latestMsg.createdAt).toLocaleDateString(undefined, {
+        latestActivityDisplay: latestEntry
+          ? new Date(latestEntry.createdAt).toLocaleDateString(undefined, {
               month: "short",
               day: "numeric",
             })
@@ -453,7 +646,9 @@ export async function GET(req: NextRequest) {
         },
         isReadOnly,
         readOnlyReason: isReadOnly
-          ? "This application has been closed or withdrawn. Messages are archived."
+          ? isIdeaClosed
+            ? `This idea is ${app.idea.status.toLowerCase()}. Messages are archived in read-only mode.`
+            : "This application has been closed or withdrawn. Messages are archived."
           : undefined,
         detailUrl: `/ideas/${app.idea.id}`,
       });
@@ -555,7 +750,12 @@ export async function GET(req: NextRequest) {
     if (filter === "individual") {
       filtered = filtered.filter((c) => c.isIndividual === true);
     } else if (filter === "ideas") {
-      filtered = filtered.filter((c) => c.sourceType === "idea" || c.sourceType === "collaborator_direct" || c.sourceType === "application");
+      filtered = filtered.filter(
+        (c) =>
+          c.sourceType === "idea" ||
+          c.sourceType === "collaborator_direct" ||
+          c.sourceType === "application"
+      );
     } else if (filter === "bookings") {
       filtered = filtered.filter((c) => c.sourceType === "booking");
     } else if (filter === "unread") {

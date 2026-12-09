@@ -4,12 +4,76 @@ import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { canUserAccessIdeaMessaging, isMessagingReadOnly } from "@/lib/ideas";
 import { canAccessMessaging } from "@/lib/booking-backend";
-import { BookingActor, BookingStatus, IdeaParticipantStatus } from "@prisma/client";
+import {
+  decodeIdeaMessage,
+  encodeIdeaMessage,
+  MessageAttachmentPayload,
+  parseCollabDirectId,
+} from "@/lib/ideaMessageCodec";
+import { BookingActor, IdeaParticipantStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+function extractAttachment(body: Record<string, unknown>): MessageAttachmentPayload | null {
+  const att = (body.attachment && typeof body.attachment === "object"
+    ? body.attachment
+    : {}) as Record<string, unknown>;
+  const url =
+    (typeof att.url === "string" && att.url) ||
+    (typeof body.attachmentUrl === "string" && body.attachmentUrl) ||
+    "";
+  if (!url) return null;
+
+  const rawType = att.type ?? body.attachmentType;
+  const type =
+    rawType === "image" || rawType === "qr_code" || rawType === "file"
+      ? rawType
+      : "file";
+  const rawCaption = att.caption ?? body.attachmentCaption;
+  const caption =
+    typeof rawCaption === "string" && rawCaption.trim() ? rawCaption.trim() : undefined;
+
+  return { url, type, caption };
+}
+
+function toNormalizedIdeaMsg(
+  m: {
+    id: string;
+    senderId: string;
+    content: string;
+    createdAt: Date;
+    sender: {
+      id: string;
+      username: string;
+      displayName: string;
+      avatarUrl: string | null;
+    };
+  },
+  conversationId?: string
+) {
+  const decoded = decodeIdeaMessage(m.content);
+  return {
+    id: m.id,
+    ...(conversationId ? { conversationId } : {}),
+    senderId: m.senderId,
+    senderName: m.sender.displayName,
+    senderHandle: m.sender.username,
+    senderAvatar: m.sender.avatarUrl ?? undefined,
+    content: decoded.content,
+    timestamp: m.createdAt.toISOString(),
+    timestampMs: m.createdAt.getTime(),
+    ...(decoded.attachmentUrl
+      ? {
+          attachmentUrl: decoded.attachmentUrl,
+          attachmentType: decoded.attachmentType,
+          attachmentCaption: decoded.attachmentCaption,
+        }
+      : {}),
+  };
 }
 
 /**
@@ -27,9 +91,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     // 1. Check if this is an Idea Group conversation
     if (id.startsWith("conv-idea-") || id.length === 36) {
       const ideaId = id.replace("conv-idea-", "");
-      const { canAccess, ideaStatus } = await canUserAccessIdeaMessaging(ideaId, user.id);
+      const targetIdeaExists = id.startsWith("conv-idea-")
+        ? true
+        : Boolean(await prisma.idea.findUnique({ where: { id: ideaId }, select: { id: true } }));
 
-      if (canAccess) {
+      if (targetIdeaExists) {
+        const { canAccess, ideaStatus } = await canUserAccessIdeaMessaging(ideaId, user.id);
+
+        if (!canAccess) {
+          return apiError(
+            "FORBIDDEN",
+            "Idea messaging is accessible only to the Idea owner and accepted collaborators",
+            403
+          );
+        }
+
         const conversation = await prisma.ideaConversation.findFirst({
           where: { OR: [{ id }, { ideaId }] },
           include: {
@@ -58,36 +134,26 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         });
 
         const isReadOnly = ideaStatus ? isMessagingReadOnly(ideaStatus) : false;
+        const groupMessages = (conversation?.messages || [])
+          .filter((m) => decodeIdeaMessage(m.content).scope.kind === "group")
+          .map((m) => toNormalizedIdeaMsg(m));
 
         return apiSuccess({
           id,
           sourceType: "idea",
           isReadOnly,
-          messages: conversation?.messages || [],
+          messages: groupMessages,
         });
       }
     }
 
-    // 2. Check if this is an Idea Application conversation
+    // 2. Check if this is an Idea Application conversation (unified with any collab direct messages for the same pair)
     if (id.startsWith("conv-app-") || id.startsWith("app-")) {
       const applicationId = id.replace("conv-app-", "");
       const app = await prisma.ideaApplication.findUnique({
         where: { id: applicationId },
         include: {
-          idea: { select: { id: true, ownerId: true } },
-          messages: {
-            include: {
-              sender: {
-                select: {
-                  id: true,
-                  username: true,
-                  displayName: true,
-                  avatarUrl: true,
-                },
-              },
-            },
-            orderBy: { createdAt: "asc" },
-          },
+          idea: { select: { id: true, ownerId: true, status: true } },
         },
       });
 
@@ -101,39 +167,140 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           );
         }
 
-        const isReadOnly = app.status === "Rejected" || app.status === "Withdrawn";
+        const [siblingApps, ideaForPair] = await Promise.all([
+          prisma.ideaApplication.findMany({
+            where: { ideaId: app.ideaId, applicantId: app.applicantId },
+            include: {
+              messages: {
+                include: {
+                  sender: {
+                    select: {
+                      id: true,
+                      username: true,
+                      displayName: true,
+                      avatarUrl: true,
+                    },
+                  },
+                },
+                orderBy: { createdAt: "asc" },
+              },
+            },
+          }),
+          prisma.idea.findUnique({
+            where: { id: app.ideaId },
+            include: {
+              participants: {
+                where: { userId: app.applicantId, status: IdeaParticipantStatus.Active },
+              },
+              conversation: {
+                include: {
+                  messages: {
+                    include: {
+                      sender: {
+                        select: {
+                          id: true,
+                          username: true,
+                          displayName: true,
+                          avatarUrl: true,
+                        },
+                      },
+                    },
+                    orderBy: { createdAt: "asc" },
+                  },
+                },
+              },
+            },
+          }),
+        ]);
+
+        const appMsgs = siblingApps.flatMap((a) => a.messages || []);
+        const directMsgs = (ideaForPair?.conversation?.messages || []).filter((m) => {
+          const decoded = decodeIdeaMessage(m.content);
+          return (
+            decoded.scope.kind === "collab_direct" &&
+            decoded.scope.participantUserId === app.applicantId
+          );
+        });
+
+        const mergedMessages = [...appMsgs, ...directMsgs]
+          .map((m) => toNormalizedIdeaMsg(m))
+          .sort((a, b) => a.timestampMs - b.timestampMs);
+
+        const hasActiveParticipant = (ideaForPair?.participants?.length ?? 0) > 0;
+        const allAppsTerminal = siblingApps.every(
+          (a) => a.status === "Rejected" || a.status === "Withdrawn"
+        );
+        const isReadOnly =
+          isMessagingReadOnly(app.idea.status) || (!hasActiveParticipant && allAppsTerminal);
 
         return apiSuccess({
           id,
           sourceType: "application",
           isReadOnly,
-          messages: app.messages || [],
+          messages: mergedMessages,
         });
       }
     }
 
-    // 3. Check if this is a Collaborator Direct conversation
-    if (id.startsWith("conv-collab-direct-")) {
-      // format: conv-collab-direct-[ideaId]-[participantUserId]
-      const parts = id.replace("conv-collab-direct-", "").split("-");
-      const participantUserId = parts.pop();
-      const ideaId = parts.join("-");
+    // 3. Check if this is a Collaborator Direct conversation (unified with any application messages for the same pair)
+    const collabParsed = parseCollabDirectId(id);
+    if (collabParsed) {
+      const { ideaId, participantUserId } = collabParsed;
 
-      const idea = await prisma.idea.findUnique({
-        where: { id: ideaId },
-        include: {
-          participants: {
-            where: { userId: participantUserId, status: IdeaParticipantStatus.Active },
+      const [idea, matchingApps] = await Promise.all([
+        prisma.idea.findUnique({
+          where: { id: ideaId },
+          include: {
+            participants: {
+              where: { userId: participantUserId, status: IdeaParticipantStatus.Active },
+            },
+            conversation: {
+              include: {
+                messages: {
+                  include: {
+                    sender: {
+                      select: {
+                        id: true,
+                        username: true,
+                        displayName: true,
+                        avatarUrl: true,
+                      },
+                    },
+                  },
+                  orderBy: { createdAt: "asc" },
+                },
+              },
+            },
           },
-        },
-      });
+        }),
+        prisma.ideaApplication.findMany({
+          where: { ideaId, applicantId: participantUserId },
+          include: {
+            messages: {
+              include: {
+                sender: {
+                  select: {
+                    id: true,
+                    username: true,
+                    displayName: true,
+                    avatarUrl: true,
+                  },
+                },
+              },
+              orderBy: { createdAt: "asc" },
+            },
+          },
+        }),
+      ]);
 
       if (idea) {
         const isOwner = idea.ownerId === user.id;
         const isSpecificCollab = participantUserId === user.id;
+        const hasActiveParticipant = idea.participants.length > 0;
+        const hasApplication = matchingApps.length > 0;
 
-        // ONLY Owner and that specific collaborator can access!
-        if (!isOwner && !isSpecificCollab) {
+        // ONLY Owner and that specific participant/applicant can access!
+        if ((!isOwner && !isSpecificCollab) || (!hasActiveParticipant && !hasApplication)) {
           return apiError(
             "FORBIDDEN",
             "Collaborator private messaging is restricted to the Idea Owner and that collaborator",
@@ -141,13 +308,35 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           );
         }
 
-        const isReadOnly = isMessagingReadOnly(idea.status);
+        const allAppsTerminal =
+          hasApplication &&
+          matchingApps.every((a) => a.status === "Rejected" || a.status === "Withdrawn");
+        const isReadOnly =
+          isMessagingReadOnly(idea.status) || (!hasActiveParticipant && allAppsTerminal);
+
+        const directMessages = (idea.conversation?.messages || [])
+          .filter((m) => {
+            const decoded = decodeIdeaMessage(m.content);
+            return (
+              decoded.scope.kind === "collab_direct" &&
+              decoded.scope.participantUserId === participantUserId
+            );
+          })
+          .map((m) => toNormalizedIdeaMsg(m));
+
+        const appMessages = matchingApps
+          .flatMap((a) => a.messages || [])
+          .map((m) => toNormalizedIdeaMsg(m));
+
+        const mergedMessages = [...directMessages, ...appMessages].sort(
+          (a, b) => a.timestampMs - b.timestampMs
+        );
 
         return apiSuccess({
           id,
           sourceType: "collaborator_direct",
           isReadOnly,
-          messages: [],
+          messages: mergedMessages,
         });
       }
     }
@@ -249,70 +438,87 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return apiError("UNAUTHORIZED", "Authentication required", 401);
     }
 
-    const body = await req.json();
-    const content = (body.content || "").trim();
-    if (!content && !body.attachment) {
+    const body = (await req.json()) as Record<string, unknown>;
+    const content = (typeof body.content === "string" ? body.content : "").trim();
+    const att = extractAttachment(body);
+    if (!content && !att) {
       return apiError("BAD_REQUEST", "Message content or attachment is required", 400);
     }
 
     // 1. Idea Group Messaging
     if (id.startsWith("conv-idea-") || id.length === 36) {
       const ideaId = id.replace("conv-idea-", "");
-      const { canAccess, ideaStatus } = await canUserAccessIdeaMessaging(ideaId, user.id);
+      const targetIdeaExists = id.startsWith("conv-idea-")
+        ? true
+        : Boolean(await prisma.idea.findUnique({ where: { id: ideaId }, select: { id: true } }));
 
-      if (!canAccess) {
-        return apiError(
-          "FORBIDDEN",
-          "Idea messaging is accessible only to the Idea owner and accepted collaborators",
-          403
-        );
-      }
+      if (targetIdeaExists) {
+        const { canAccess, ideaStatus } = await canUserAccessIdeaMessaging(ideaId, user.id);
 
-      if (ideaStatus && isMessagingReadOnly(ideaStatus)) {
-        return apiError(
-          "READ_ONLY",
-          `Collaboration messaging is read-only because the idea is ${ideaStatus}.`,
-          403
-        );
-      }
+        if (!canAccess) {
+          return apiError(
+            "FORBIDDEN",
+            "Idea messaging is accessible only to the Idea owner and accepted collaborators",
+            403
+          );
+        }
 
-      let conv = await prisma.ideaConversation.findFirst({
-        where: { OR: [{ id }, { ideaId }] },
-      });
+        if (ideaStatus && isMessagingReadOnly(ideaStatus)) {
+          return apiError(
+            "READ_ONLY",
+            `Collaboration messaging is read-only because the idea is ${ideaStatus}.`,
+            403
+          );
+        }
 
-      if (!conv) {
-        conv = await prisma.ideaConversation.create({
-          data: { ideaId },
+        let conv = await prisma.ideaConversation.findFirst({
+          where: { OR: [{ id }, { ideaId }] },
         });
-      }
 
-      const msg = await prisma.ideaMessage.create({
-        data: {
-          conversationId: conv.id,
-          senderId: user.id,
-          content,
-        },
-        include: {
-          sender: {
-            select: {
-              id: true,
-              username: true,
-              displayName: true,
-              avatarUrl: true,
+        if (!conv) {
+          conv = await prisma.ideaConversation.create({
+            data: { ideaId },
+          });
+        }
+
+        const encodedContent = encodeIdeaMessage({ kind: "group" }, content, att);
+        const msg = await prisma.ideaMessage.create({
+          data: {
+            conversationId: conv.id,
+            senderId: user.id,
+            content: encodedContent,
+          },
+          include: {
+            sender: {
+              select: {
+                id: true,
+                username: true,
+                displayName: true,
+                avatarUrl: true,
+              },
             },
           },
-        },
-      });
+        });
 
-      return apiSuccess(msg, 201);
+        return apiSuccess(toNormalizedIdeaMsg(msg, id), 201);
+      }
     }
 
-    // 2. Application Messaging
+    // 2. Application Messaging (routes into unified 1-on-1 Idea thread if active collaborator)
     if (id.startsWith("conv-app-") || id.startsWith("app-")) {
       const applicationId = id.replace("conv-app-", "");
       const app = await prisma.ideaApplication.findUnique({
         where: { id: applicationId },
-        include: { idea: { select: { ownerId: true } } },
+        include: {
+          idea: {
+            select: {
+              id: true,
+              ownerId: true,
+              status: true,
+              conversation: { select: { id: true } },
+            },
+          },
+        },
       });
 
       if (!app) {
@@ -328,7 +534,35 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         );
       }
 
-      if (app.status === "Rejected" || app.status === "Withdrawn") {
+      const [activeParticipation, siblingApps] = await Promise.all([
+        prisma.ideaParticipant.findFirst({
+          where: {
+            ideaId: app.ideaId,
+            userId: app.applicantId,
+            status: IdeaParticipantStatus.Active,
+          },
+          select: { id: true },
+        }),
+        prisma.ideaApplication.findMany({
+          where: { ideaId: app.ideaId, applicantId: app.applicantId },
+          select: { id: true, status: true },
+        }),
+      ]);
+
+      const hasActiveParticipant = Boolean(activeParticipation);
+      const openSibling = siblingApps.find(
+        (a) => a.status !== "Rejected" && a.status !== "Withdrawn"
+      );
+
+      if (isMessagingReadOnly(app.idea.status)) {
+        return apiError(
+          "READ_ONLY",
+          `Messaging is read-only because this idea is ${app.idea.status.toLowerCase()}`,
+          403
+        );
+      }
+
+      if (!hasActiveParticipant && !openSibling) {
         return apiError(
           "READ_ONLY",
           "Messaging is disabled because this application was closed or withdrawn",
@@ -336,11 +570,48 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         );
       }
 
+      if (hasActiveParticipant) {
+        let convId = app.idea.conversation?.id;
+        if (!convId) {
+          const createdConv = await prisma.ideaConversation.create({
+            data: { ideaId: app.ideaId },
+          });
+          convId = createdConv.id;
+        }
+
+        const encodedContent = encodeIdeaMessage(
+          { kind: "collab_direct", participantUserId: app.applicantId },
+          content,
+          att
+        );
+        const msg = await prisma.ideaMessage.create({
+          data: {
+            conversationId: convId,
+            senderId: user.id,
+            content: encodedContent,
+          },
+          include: {
+            sender: {
+              select: {
+                id: true,
+                username: true,
+                displayName: true,
+                avatarUrl: true,
+              },
+            },
+          },
+        });
+
+        return apiSuccess(toNormalizedIdeaMsg(msg, id), 201);
+      }
+
+      const targetAppId = openSibling ? openSibling.id : applicationId;
+      const encodedContent = encodeIdeaMessage({ kind: "group" }, content, att);
       const msg = await prisma.ideaApplicationMessage.create({
         data: {
-          applicationId,
+          applicationId: targetAppId,
           senderId: user.id,
-          content,
+          content: encodedContent,
         },
         include: {
           sender: {
@@ -354,24 +625,39 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         },
       });
 
-      return apiSuccess(msg, 201);
+      return apiSuccess(toNormalizedIdeaMsg(msg, id), 201);
     }
 
-    // 3. Collaborator Direct Messaging
-    if (id.startsWith("conv-collab-direct-")) {
-      const parts = id.replace("conv-collab-direct-", "").split("-");
-      const participantUserId = parts.pop();
-      const ideaId = parts.join("-");
+    // 3. Collaborator Direct Messaging (supports both active collaborators and applicants for unified 1-on-1)
+    const collabParsedPost = parseCollabDirectId(id);
+    if (collabParsedPost) {
+      const { ideaId, participantUserId } = collabParsedPost;
 
-      const idea = await prisma.idea.findUnique({
-        where: { id: ideaId },
-      });
+      const [idea, matchingApps] = await Promise.all([
+        prisma.idea.findUnique({
+          where: { id: ideaId },
+          include: {
+            participants: {
+              where: { userId: participantUserId, status: IdeaParticipantStatus.Active },
+            },
+            conversation: { select: { id: true } },
+          },
+        }),
+        prisma.ideaApplication.findMany({
+          where: { ideaId, applicantId: participantUserId },
+          select: { id: true, status: true },
+        }),
+      ]);
 
       if (idea) {
         const isOwner = idea.ownerId === user.id;
         const isSpecificCollab = participantUserId === user.id;
+        const hasActiveParticipant = idea.participants.length > 0;
+        const openApp = matchingApps.find(
+          (a) => a.status !== "Rejected" && a.status !== "Withdrawn"
+        );
 
-        if (!isOwner && !isSpecificCollab) {
+        if ((!isOwner && !isSpecificCollab) || (!hasActiveParticipant && matchingApps.length === 0)) {
           return apiError(
             "FORBIDDEN",
             "Collaborator private messaging is restricted to the Idea Owner and that collaborator",
@@ -386,6 +672,70 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
             403
           );
         }
+
+        if (hasActiveParticipant) {
+          let convId = idea.conversation?.id;
+          if (!convId) {
+            const createdConv = await prisma.ideaConversation.create({
+              data: { ideaId },
+            });
+            convId = createdConv.id;
+          }
+
+          const encodedContent = encodeIdeaMessage(
+            { kind: "collab_direct", participantUserId },
+            content,
+            att
+          );
+          const msg = await prisma.ideaMessage.create({
+            data: {
+              conversationId: convId,
+              senderId: user.id,
+              content: encodedContent,
+            },
+            include: {
+              sender: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatarUrl: true,
+                },
+              },
+            },
+          });
+
+          return apiSuccess(toNormalizedIdeaMsg(msg, id), 201);
+        }
+
+        if (!openApp) {
+          return apiError(
+            "READ_ONLY",
+            "Messaging is disabled because this application was closed or withdrawn",
+            403
+          );
+        }
+
+        const encodedContent = encodeIdeaMessage({ kind: "group" }, content, att);
+        const msg = await prisma.ideaApplicationMessage.create({
+          data: {
+            applicationId: openApp.id,
+            senderId: user.id,
+            content: encodedContent,
+          },
+          include: {
+            sender: {
+              select: {
+                id: true,
+                username: true,
+                displayName: true,
+                avatarUrl: true,
+              },
+            },
+          },
+        });
+
+        return apiSuccess(toNormalizedIdeaMsg(msg, id), 201);
       }
     }
 
@@ -438,16 +788,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
         const senderRole =
           booking.creatorId === user.id ? BookingActor.Creator : BookingActor.Client;
-        const att = body.attachment || {};
         const created = await prisma.bookingMessage.create({
           data: {
             bookingId: booking.id,
             senderId: user.id,
             senderRole,
-            content: content || (att.caption ? `[Attachment: ${att.caption}]` : "[Attachment]"),
-            attachmentUrl: att.url ?? body.attachmentUrl ?? null,
-            attachmentType: att.type ?? body.attachmentType ?? null,
-            attachmentCaption: att.caption ?? body.attachmentCaption ?? null,
+            content: content || (att?.caption ? `[Attachment: ${att.caption}]` : "[Attachment]"),
+            attachmentUrl: att?.url ?? null,
+            attachmentType: att?.type ?? null,
+            attachmentCaption: att?.caption ?? null,
           },
           include: {
             sender: {

@@ -357,6 +357,37 @@ export function ProfilePageClient({
     setPreviewNotice(null);
   }, [username, initialTab, initialServiceId, initialAction, initialPortfolio]);
 
+  // Refresh profile RSC data when an Idea was edited from the Dashboard
+  useEffect(() => {
+    if (!initialPortfolio?.foundInDb) return;
+
+    const syncIfIdeasUpdated = () => {
+      try {
+        const updatedAt = Number(window.localStorage.getItem("creativespace:ideas-updated-at") || 0);
+        const syncedAt = Number(window.sessionStorage.getItem("creativespace:ideas-synced-at") || 0);
+        if (updatedAt > syncedAt) {
+          window.sessionStorage.setItem("creativespace:ideas-synced-at", String(updatedAt));
+          router.refresh();
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    };
+
+    syncIfIdeasUpdated();
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "creativespace:ideas-updated-at") {
+        syncIfIdeasUpdated();
+      }
+    };
+    window.addEventListener("focus", syncIfIdeasUpdated);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("focus", syncIfIdeasUpdated);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [initialPortfolio?.foundInDb, router]);
+
   // Ensure owner modals and unpublished services close immediately in Public View
   useEffect(() => {
     if (effectivePerspective === "visitor") {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { SendApplicationMessageSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { notifyIdeaUser } from "@/lib/ideas";
+import { decodeIdeaMessage } from "@/lib/ideaMessageCodec";
 import { NotificationType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -60,12 +61,22 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     return apiSuccess({
       applicationId,
-      messages: messages.map((m) => ({
-        id: m.id,
-        content: m.content,
-        createdAt: m.createdAt,
-        sender: m.sender,
-      })),
+      messages: messages.map((m) => {
+        const decoded = decodeIdeaMessage(m.content);
+        return {
+          id: m.id,
+          content: decoded.content,
+          createdAt: m.createdAt,
+          sender: m.sender,
+          ...(decoded.attachmentUrl
+            ? {
+                attachmentUrl: decoded.attachmentUrl,
+                attachmentType: decoded.attachmentType,
+                attachmentCaption: decoded.attachmentCaption,
+              }
+            : {}),
+        };
+      }),
     });
   } catch (err) {
     return handleApiError(err);

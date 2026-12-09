@@ -104,7 +104,7 @@ export function IdeasCollaborationsSection({
 
   // Sub-filter for Requests: Related to my Ideas | My participation requests
   const [requestsDirection, setRequestsDirection] = useState<"related" | "participation">("related");
-  const [requestsFilter, setRequestsFilter] = useState<"all" | "applications" | "invitations" | "pending" | "accepted" | "rejected">("all");
+  const [requestsFilter, setRequestsFilter] = useState<"all" | "applications" | "pending" | "accepted" | "rejected">("all");
 
   // Search and status filters
   const [myIdeasFilter, setMyIdeasFilter] = useState<string>("All");
@@ -946,7 +946,6 @@ export function IdeasCollaborationsSection({
               [
                 { id: "all", label: "All" },
                 { id: "applications", label: "Applications" },
-                { id: "invitations", label: "Invitations" },
                 { id: "pending", label: "Pending" },
                 { id: "accepted", label: "Accepted" },
                 { id: "rejected", label: "Declined / Rejected" },
@@ -982,8 +981,6 @@ export function IdeasCollaborationsSection({
 
                 if (requestsFilter === "applications") {
                   combined = combined.filter((c) => c.requestKind === "application");
-                } else if (requestsFilter === "invitations") {
-                  combined = combined.filter((c) => c.requestKind === "invitation");
                 } else if (requestsFilter === "pending") {
                   combined = combined.filter((c) => c.status === "Pending");
                 } else if (requestsFilter === "accepted") {
@@ -1173,8 +1170,6 @@ export function IdeasCollaborationsSection({
 
                 if (requestsFilter === "applications") {
                   combined = combined.filter((c) => c.requestKind === "application");
-                } else if (requestsFilter === "invitations") {
-                  combined = combined.filter((c) => c.requestKind === "invitation");
                 } else if (requestsFilter === "pending") {
                   combined = combined.filter((c) => c.status === "Pending");
                 } else if (requestsFilter === "accepted") {

@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
 import { isMessagingReadOnly } from "@/lib/ideas";
+import { decodeIdeaMessage } from "@/lib/ideaMessageCodec";
 import { IdeaParticipantStatus, IdeaStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -81,8 +82,12 @@ export async function GET(req: NextRequest) {
     const conversations = ideas.map((idea) => {
       const isOwner = idea.ownerId === user.id;
       const isReadOnly = isMessagingReadOnly(idea.status);
-      const messages = idea.conversation?.messages || [];
-      const latestMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+      const messages = (idea.conversation?.messages || []).flatMap((m) => {
+        const decoded = decodeIdeaMessage(m.content);
+        if (decoded.scope.kind !== "group") return [];
+        return [{ raw: m, decoded }];
+      });
+      const latestMessage = messages.length > 0 ? messages[messages.length - 1].raw : null;
 
       // Active collaborators excluding the current user if possible
       const otherParticipants = isOwner
@@ -132,13 +137,13 @@ export async function GET(req: NextRequest) {
           ? new Date(latestMessage.createdAt).getTime()
           : new Date(idea.updatedAt).getTime(),
         participants: otherParticipants,
-        messages: messages.map((m) => ({
+        messages: messages.map(({ raw: m, decoded }) => ({
           id: m.id,
           senderId: m.sender.id,
           senderName: m.sender.displayName,
           senderHandle: m.sender.username,
           senderAvatarUrl: m.sender.avatarUrl,
-          content: m.content,
+          content: decoded.content,
           timestamp: new Date(m.createdAt).toLocaleString(undefined, {
             month: "short",
             day: "numeric",
@@ -146,6 +151,13 @@ export async function GET(req: NextRequest) {
             minute: "2-digit",
           }),
           createdAtMs: new Date(m.createdAt).getTime(),
+          ...(decoded.attachmentUrl
+            ? {
+                attachmentUrl: decoded.attachmentUrl,
+                attachmentType: decoded.attachmentType,
+                attachmentCaption: decoded.attachmentCaption,
+              }
+            : {}),
         })),
       };
     });

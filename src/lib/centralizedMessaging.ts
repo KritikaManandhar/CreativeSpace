@@ -34,9 +34,12 @@ export interface CentralizedConversationItem {
   isIndividual: boolean;
   ideaRelation?: "my_idea" | "joined_idea";
   ideaId?: string;
+  ideaStatus?: string;
+  ideaCategory?: string;
   bookingId?: string;
   bookingDirection?: "incoming" | "outgoing";
   applicationId?: string;
+  applicationIds?: string[];
   title: string; // Service title or Idea title
   subtitle?: string; // Service category or Idea discipline
   otherParty: NormalizedParticipant;

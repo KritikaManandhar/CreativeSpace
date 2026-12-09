@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   X,
   Plus,
@@ -204,6 +205,7 @@ export function EditIdeaModal({
   onClose,
   onUpdateIdea,
 }: EditIdeaModalProps) {
+  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<"details" | "roles">("details");
 
@@ -327,6 +329,15 @@ export function EditIdeaModal({
     setTimeout(() => setSuccessMsg(null), 3500);
   };
 
+  const notifyIdeasUpdated = () => {
+    try {
+      window.localStorage.setItem("creativespace:ideas-updated-at", String(Date.now()));
+    } catch {
+      // Ignore storage access errors
+    }
+    router.refresh();
+  };
+
   const handleCoverFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -351,27 +362,28 @@ export function EditIdeaModal({
     }
   };
 
-  const handleSaveDetails = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveIdeaDetails = async (
+    baseIdea: EditIdeaData = idea
+  ): Promise<EditIdeaData | null> => {
     setError(null);
     setSuccessMsg(null);
 
     if (title.trim().length < 3) {
       setError("Idea title must be at least 3 characters.");
-      return;
+      return null;
     }
     if (!category.trim()) {
       setError("Please select a category.");
-      return;
+      return null;
     }
     if (description.trim().length < 10) {
       setError("Description must be at least 10 characters.");
-      return;
+      return null;
     }
 
     setSavingDetails(true);
     try {
-      const res = await fetch(`/api/ideas/${idea.id}`, {
+      const res = await fetch(`/api/ideas/${baseIdea.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -387,21 +399,46 @@ export function EditIdeaModal({
       }
 
       const updated = json.data || {};
-      onUpdateIdea({
-        ...idea,
+      const nextIdea: EditIdeaData = {
+        ...baseIdea,
         participants,
         title: updated.title ?? title.trim(),
         category: updated.category ?? category.trim(),
         description: updated.description ?? description.trim(),
         coverImage: updated.coverImage !== undefined ? updated.coverImage : (coverImage.trim() || null),
         updatedAt: updated.updatedAt || new Date().toISOString(),
-        roles: updated.roles || idea.roles,
-      });
+        roles: Array.isArray(updated.roles) ? updated.roles : baseIdea.roles,
+      };
+      onUpdateIdea(nextIdea);
+      notifyIdeasUpdated();
       showToast("Idea details saved.");
+      return nextIdea;
     } catch (err: any) {
       setError(err.message || "Failed to save changes.");
+      return null;
     } finally {
       setSavingDetails(false);
+    }
+  };
+
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const updatedDetails = await saveIdeaDetails(idea);
+    if (!updatedDetails) return;
+
+    if (editingRoleId) {
+      const targetRole = consolidatedRoles.find((r) => r.id === editingRoleId);
+      if (targetRole) {
+        await handleSaveRoleEdit(targetRole, updatedDetails);
+      }
+    } else if (
+      showAddRole &&
+      canEditRoles &&
+      (newRole.title.trim().length > 0 ||
+        newRole.description.trim().length > 0 ||
+        newRole.skills.length > 0)
+    ) {
+      await submitAddRole(updatedDetails);
     }
   };
 
@@ -422,8 +459,9 @@ export function EditIdeaModal({
       onUpdateIdea({
         ...idea,
         status: newStatus,
-        updatedAt: new Date().toISOString(),
+        updatedAt: json?.data?.updatedAt || new Date().toISOString(),
       });
+      notifyIdeasUpdated();
       showToast(`Status updated to ${STATUS_META[newStatus].label}.`);
     } catch (err: any) {
       setError(err.message || "Could not change status.");
@@ -459,73 +497,119 @@ export function EditIdeaModal({
     setRoleSkillInput("");
   };
 
-  const handleSaveRoleEdit = async (role: EditIdeaRoleData) => {
+  const handleSaveRoleEdit = async (
+    role: EditIdeaRoleData,
+    baseIdea: EditIdeaData = idea
+  ): Promise<EditIdeaData | null> => {
     setError(null);
     if (roleDraft.title.trim().length < 2) {
       setError("Role title must be at least 2 characters.");
-      return;
+      return null;
     }
     if (
       roleDraft.compensationType === "Fixed" &&
       (!roleDraft.compensationAmount || Number(roleDraft.compensationAmount) <= 0)
     ) {
       setError("Fixed compensation requires an amount greater than 0 NPR.");
-      return;
+      return null;
     }
 
     setSavingRole(true);
     try {
-      const res = await fetch(`/api/ideas/${idea.id}/roles/${role.id}`, {
+      const payload = {
+        title: roleDraft.title.trim(),
+        description: roleDraft.description.trim() || null,
+        skills: roleDraft.skills,
+        quantityNeeded: roleDraft.quantityNeeded,
+        compensationType: roleDraft.compensationType,
+        compensationAmount:
+          roleDraft.compensationType === "Fixed" ? Number(roleDraft.compensationAmount) : null,
+        compensationCurrency: "NPR",
+        compensationRateType: "PerPerson",
+      };
+
+      const res = await fetch(`/api/ideas/${baseIdea.id}/roles/${role.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: roleDraft.title.trim(),
-          description: roleDraft.description.trim() || null,
-          skills: roleDraft.skills,
-          quantityNeeded: roleDraft.quantityNeeded,
-          compensationType: roleDraft.compensationType,
-          compensationAmount:
-            roleDraft.compensationType === "Fixed" ? Number(roleDraft.compensationAmount) : null,
-          compensationCurrency: "NPR",
-          compensationRateType: "PerPerson",
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json?.error?.message || "Failed to update role.");
       }
 
+      const duplicateUnfilledIds = (role.unfilledRoleIds || []).filter((id) => id !== role.id);
+      const removedDupIds = new Set<string>();
+      for (const dupId of duplicateUnfilledIds) {
+        const delRes = await fetch(`/api/ideas/${baseIdea.id}/roles/${dupId}`, {
+          method: "DELETE",
+        });
+        if (delRes.ok) {
+          removedDupIds.add(dupId);
+        }
+      }
+
+      const otherFilledIds = (role.roleIds || []).filter(
+        (id) => id !== role.id && !removedDupIds.has(id)
+      );
+      for (const filledId of otherFilledIds) {
+        await fetch(`/api/ideas/${baseIdea.id}/roles/${filledId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: payload.title,
+            description: payload.description,
+            skills: payload.skills,
+            compensationType: payload.compensationType,
+            compensationAmount: payload.compensationAmount,
+            compensationCurrency: payload.compensationCurrency,
+            compensationRateType: payload.compensationRateType,
+          }),
+        });
+      }
+
       const updatedRole = json.data;
       const targetIds = new Set(role.roleIds && role.roleIds.length > 0 ? role.roleIds : [role.id]);
-      onUpdateIdea({
-        ...idea,
-        roles: (idea.roles || []).map((r) =>
-          targetIds.has(r.id)
-            ? {
-                ...r,
-                title: updatedRole.title ?? roleDraft.title.trim(),
-                description:
-                  updatedRole.description !== undefined
-                    ? updatedRole.description
-                    : roleDraft.description.trim() || null,
-                skills: updatedRole.skills ?? roleDraft.skills,
-                quantityNeeded: updatedRole.quantityNeeded ?? roleDraft.quantityNeeded,
-                compensationType: updatedRole.compensationType ?? roleDraft.compensationType,
-                compensationAmount:
-                  updatedRole.compensationAmount !== undefined
-                    ? updatedRole.compensationAmount
-                    : roleDraft.compensationType === "Fixed"
-                    ? Number(roleDraft.compensationAmount)
-                    : null,
-              }
-            : r
-        ),
+      const nextIdea: EditIdeaData = {
+        ...baseIdea,
+        roles: (baseIdea.roles || [])
+          .filter((r) => !removedDupIds.has(r.id))
+          .map((r) =>
+            targetIds.has(r.id)
+              ? {
+                  ...r,
+                  title: updatedRole.title ?? roleDraft.title.trim(),
+                  description:
+                    updatedRole.description !== undefined
+                      ? updatedRole.description
+                      : roleDraft.description.trim() || null,
+                  skills: updatedRole.skills ?? roleDraft.skills,
+                  quantityNeeded:
+                    r.id === role.id
+                      ? updatedRole.quantityNeeded ?? roleDraft.quantityNeeded
+                      : r.quantityNeeded,
+                  compensationType: updatedRole.compensationType ?? roleDraft.compensationType,
+                  compensationAmount:
+                    updatedRole.compensationAmount !== undefined
+                      ? updatedRole.compensationAmount
+                      : roleDraft.compensationType === "Fixed"
+                      ? Number(roleDraft.compensationAmount)
+                      : null,
+                  roleIds: r.roleIds?.filter((id) => !removedDupIds.has(id)),
+                  unfilledRoleIds: r.unfilledRoleIds?.filter((id) => !removedDupIds.has(id)),
+                }
+              : r
+          ),
         updatedAt: new Date().toISOString(),
-      });
+      };
+      onUpdateIdea(nextIdea);
+      notifyIdeasUpdated();
       setEditingRoleId(null);
       showToast("Role updated.");
+      return nextIdea;
     } catch (err: any) {
       setError(err.message || "Failed to update role.");
+      return null;
     } finally {
       setSavingRole(false);
     }
@@ -556,6 +640,7 @@ export function EditIdeaModal({
         roles: (idea.roles || []).filter((r) => !deletedSet.has(r.id)),
         updatedAt: new Date().toISOString(),
       });
+      notifyIdeasUpdated();
       if (editingRoleId === role.id) {
         setEditingRoleId(null);
       }
@@ -576,24 +661,25 @@ export function EditIdeaModal({
     setNewRoleSkillInput("");
   };
 
-  const handleAddRole = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitAddRole = async (
+    baseIdea: EditIdeaData = idea
+  ): Promise<EditIdeaData | null> => {
     setError(null);
     if (newRole.title.trim().length < 2) {
       setError("Role title must be at least 2 characters.");
-      return;
+      return null;
     }
     if (
       newRole.compensationType === "Fixed" &&
       (!newRole.compensationAmount || Number(newRole.compensationAmount) <= 0)
     ) {
       setError("Fixed compensation requires an amount greater than 0 NPR.");
-      return;
+      return null;
     }
 
     setAddingRole(true);
     try {
-      const res = await fetch(`/api/ideas/${idea.id}/roles`, {
+      const res = await fetch(`/api/ideas/${baseIdea.id}/roles`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -618,19 +704,74 @@ export function EditIdeaModal({
         acceptedCount: 0,
         status: "Open",
       };
-      onUpdateIdea({
-        ...idea,
-        roles: [...(idea.roles || []), createdRole],
+      const nextIdea: EditIdeaData = {
+        ...baseIdea,
+        roles: [...(baseIdea.roles || []), createdRole],
         updatedAt: new Date().toISOString(),
-      });
+      };
+      onUpdateIdea(nextIdea);
+      notifyIdeasUpdated();
       setNewRole({ ...EMPTY_NEW_ROLE });
       setNewRoleSkillInput("");
       setShowAddRole(false);
       showToast("New role added.");
+      return nextIdea;
     } catch (err: any) {
       setError(err.message || "Failed to add role.");
+      return null;
     } finally {
       setAddingRole(false);
+    }
+  };
+
+  const handleAddRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitAddRole(idea);
+  };
+
+  const handleSaveRolesSection = async () => {
+    setError(null);
+    setSuccessMsg(null);
+
+    let nextIdea: EditIdeaData = idea;
+    let performedSave = false;
+
+    if (editingRoleId) {
+      const targetRole = consolidatedRoles.find((r) => r.id === editingRoleId);
+      if (targetRole) {
+        const updated = await handleSaveRoleEdit(targetRole, nextIdea);
+        if (!updated) return;
+        nextIdea = updated;
+        performedSave = true;
+      }
+    } else if (
+      showAddRole &&
+      canEditRoles &&
+      (newRole.title.trim().length > 0 ||
+        newRole.description.trim().length > 0 ||
+        newRole.skills.length > 0)
+    ) {
+      const updated = await submitAddRole(nextIdea);
+      if (!updated) return;
+      nextIdea = updated;
+      performedSave = true;
+    }
+
+    const detailsDirty =
+      title.trim() !== (nextIdea.title || "").trim() ||
+      category.trim() !== (nextIdea.category || IDEA_CATEGORIES[0]).trim() ||
+      description.trim() !== (nextIdea.description || "").trim() ||
+      (coverImage.trim() || null) !== (nextIdea.coverImage?.trim() || null);
+
+    if (detailsDirty) {
+      const updated = await saveIdeaDetails(nextIdea);
+      if (!updated) return;
+      performedSave = true;
+    }
+
+    if (!performedSave) {
+      notifyIdeasUpdated();
+      showToast("Role changes saved.");
     }
   };
 
@@ -1530,7 +1671,7 @@ export function EditIdeaModal({
             Close
           </button>
 
-          {activeTab === "details" && (
+          {activeTab === "details" ? (
             <button
               type="submit"
               form="edit-idea-details-form"
@@ -1538,6 +1679,25 @@ export function EditIdeaModal({
               className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-6 py-2.5 text-xs font-bold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm disabled:opacity-50"
             >
               {savingDetails ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#E5A93C]" />
+                  <span>Save Changes</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSaveRolesSection}
+              disabled={savingDetails || savingRole || addingRole}
+              className="inline-flex items-center gap-2 rounded-full bg-[#203B35] px-6 py-2.5 text-xs font-bold text-[#FAF8F3] hover:bg-[#162A26] transition-colors shadow-sm disabled:opacity-50"
+            >
+              {savingDetails || savingRole || addingRole ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>Saving...</span>

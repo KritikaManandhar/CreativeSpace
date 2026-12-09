@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { UpdateIdeaSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { canUserViewIdea, logIdeaActivity } from "@/lib/ideas";
+import { canUserViewIdea, logIdeaActivity, revalidateIdeaPaths } from "@/lib/ideas";
 import { consolidateIdeaRoles } from "@/lib/idea-roles";
 import {
   cleanupUnreferencedUploadcareFiles,
@@ -280,7 +280,20 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         guidelines: validated.guidelines !== undefined ? validated.guidelines : undefined,
       },
       include: {
-        roles: true,
+        owner: {
+          select: { username: true },
+        },
+        roles: {
+          include: {
+            _count: {
+              select: {
+                participants: {
+                  where: { status: IdeaParticipantStatus.Active },
+                },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -295,7 +308,28 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       ]);
     }
 
-    return apiSuccess(updated);
+    revalidateIdeaPaths(id, updated.owner?.username);
+
+    const consolidatedRoles = consolidateIdeaRoles(
+      updated.roles.map((r) => ({
+        id: r.id,
+        title: r.title,
+        description: r.description,
+        responsibilities: r.responsibilities,
+        skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+        quantityNeeded: r.quantityNeeded,
+        compensationType: r.compensationType,
+        compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
+        compensationCurrency: r.compensationCurrency,
+        compensationRateType: r.compensationRateType,
+        acceptedCount: r._count.participants,
+      }))
+    );
+
+    return apiSuccess({
+      ...updated,
+      roles: consolidatedRoles,
+    });
   } catch (err) {
     return handleApiError(err);
   }

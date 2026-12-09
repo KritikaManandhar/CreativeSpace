@@ -173,6 +173,23 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return apiError("NOT_FOUND", "Selected role not found in this idea", 404);
     }
 
+    // Prevent applications when the role has already filled its required capacity
+    const activeRoleParticipantsCount = await prisma.ideaParticipant.count({
+      where: {
+        ideaId: id,
+        roleId: targetRole.id,
+        status: IdeaParticipantStatus.Active,
+      },
+    });
+
+    if (activeRoleParticipantsCount >= targetRole.quantityNeeded) {
+      return apiError(
+        "ROLE_FILLED",
+        "This role has already been filled by the required number of accepted applicants",
+        400
+      );
+    }
+
     // Check if user is already an active participant
     const existingParticipant = await prisma.ideaParticipant.findUnique({
       where: {

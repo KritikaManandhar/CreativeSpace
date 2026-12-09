@@ -84,6 +84,10 @@ export function resolveSafeCardMediaUrl(rawUrl: string | null | undefined): stri
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+
   const external = sanitizeExternalUrl(trimmed);
   if (external) return external;
 

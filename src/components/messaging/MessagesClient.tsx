@@ -15,6 +15,7 @@ import {
   Filter,
   Image as ImageIcon,
   Info,
+  Lightbulb,
   Link as LinkIcon,
   Lock,
   MessageSquare,
@@ -122,6 +123,8 @@ export function MessagesClient() {
   const [applications, setApplications] = useState<ApplicationConversationData[]>(() =>
     getStoredApplicationConversations()
   );
+  const [dbConversations, setDbConversations] = useState<CentralizedConversationItem[]>([]);
+  const [dbMessagesByConvId, setDbMessagesByConvId] = useState<Record<string, NormalizedMessage[]>>({});
   const [readState, setReadState] = useState<Record<string, number>>(() =>
     getConversationReadState(currentUserHandle)
   );
@@ -129,6 +132,7 @@ export function MessagesClient() {
   // Composer state
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [attachment, setAttachment] = useState<{
     url: string;
@@ -192,7 +196,12 @@ export function MessagesClient() {
           }
         }
         if (convRes.ok) {
-          await convRes.json().catch(() => null);
+          const convJson = await convRes.json().catch(() => null);
+          const fetchedConvs: CentralizedConversationItem[] =
+            convJson?.data?.conversations || [];
+          if (isMounted && Array.isArray(fetchedConvs)) {
+            setDbConversations(fetchedConvs);
+          }
         }
       } catch {
         // Safe offline fallback
@@ -204,98 +213,244 @@ export function MessagesClient() {
     };
   }, [currentUserHandle]);
 
-  // Normalize all conversations: Idea Group, Idea Collaborator Direct, Idea Applications, and Bookings
+  // Load full thread message history from backend whenever a conversation is opened
+  useEffect(() => {
+    setSendError(null);
+    if (!activeConversationId) return;
+    let isMounted = true;
+
+    async function fetchConversationMessages(convId: string) {
+      try {
+        const res = await fetch(`/api/messages/conversations/${encodeURIComponent(convId)}`);
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const data = json?.data;
+        if (!isMounted || !data?.sourceType || !Array.isArray(data.messages)) return;
+
+        const fetchedMsgs: NormalizedMessage[] = data.messages;
+        setDbMessagesByConvId((prev) => ({
+          ...prev,
+          [convId]: fetchedMsgs,
+        }));
+
+        if (typeof data.isReadOnly === "boolean") {
+          setDbConversations((prev) =>
+            prev.map((c) => (c.id === convId ? { ...c, isReadOnly: data.isReadOnly } : c))
+          );
+        }
+      } catch {
+        // Keep local fallback when offline or unauthenticated
+      }
+    }
+
+    fetchConversationMessages(activeConversationId);
+    return () => {
+      isMounted = false;
+    };
+  }, [activeConversationId]);
+
+  // Normalize all conversations: Idea Group, Unified Idea 1-on-1 (Direct & Application), and Bookings
   // All authorized group or individual messages are assembled here for the "All" tab
   const allConversations: CentralizedConversationItem[] = useMemo(() => {
-    const list: CentralizedConversationItem[] = [];
+    const getDedupeKey = (c: CentralizedConversationItem) => {
+      if (c.sourceType === "idea") return `idea:${c.ideaId || c.sourceRecordId}`;
+      if (c.sourceType === "collaborator_direct" || c.sourceType === "application") {
+        const ideaKey = (c.ideaId || c.sourceRecordId || "").toLowerCase();
+        const otherHandle = (c.otherParty?.handle || "").toLowerCase();
+        const otherId = (c.otherParty?.id || "").toLowerCase();
+        const otherKey =
+          otherHandle && otherHandle !== "applicant"
+            ? otherHandle
+            : otherId && otherId !== "applicant"
+            ? otherId
+            : (c.applicationId || c.id).toLowerCase();
+        return `idea_1on1:${ideaKey}:${otherKey}`;
+      }
+      if (c.sourceType === "booking") return `booking:${c.bookingId || c.sourceRecordId}`;
+      return `collab_direct:${c.id}`;
+    };
 
-    // 1. Ideas Group
-    for (const item of ideas) {
-      const conv = normalizeIdeaToConversation(item, currentUserHandle, readState);
-      if (conv) list.push(conv);
-    }
+    const byKey = new Map<string, CentralizedConversationItem>();
+    const seenAppIds = new Set<string>();
 
-    // 2. Ideas Collaborator Direct (1-on-1 between Owner and accepted collaborator)
-    for (const item of collabDirects) {
-      const conv = normalizeCollaboratorDirectToConversation(item, currentUserHandle, readState);
-      if (conv) list.push(conv);
-    }
-
-    // 3. Ideas Applications (1-on-1 between Applicant and Owner)
-    for (const item of applications) {
-      const conv = normalizeApplicationToConversation(item, currentUserHandle, readState);
-      if (conv) list.push(conv);
-    }
-
-    // 4. Bookings (1-on-1 between Creator and Selected Client: both incoming and outgoing)
+    // Bookings from local state are already hydrated from /api/bookings and updated synchronously on send
+    const localNonBookings: CentralizedConversationItem[] = [];
     for (const item of bookings) {
       const conv = normalizeBookingToConversation(item, currentUserHandle, readState);
-      if (conv) list.push(conv);
+      if (conv) byKey.set(getDedupeKey(conv), conv);
     }
 
-    // Sort by latest activity timestamp descending
-    return list.sort((a, b) => b.latestActivityAt - a.latestActivityAt);
-  }, [ideas, collabDirects, applications, bookings, currentUserHandle, readState]);
+    for (const item of ideas) {
+      const conv = normalizeIdeaToConversation(item, currentUserHandle, readState);
+      if (conv) localNonBookings.push(conv);
+    }
+    for (const item of collabDirects) {
+      const conv = normalizeCollaboratorDirectToConversation(item, currentUserHandle, readState);
+      if (conv) localNonBookings.push(conv);
+    }
+    for (const item of applications) {
+      const conv = normalizeApplicationToConversation(item, currentUserHandle, readState);
+      if (conv) localNonBookings.push(conv);
+    }
 
-  // Aggregate Ideas into Structured Group for the "Ideas" filter tab
-  const ideaSummaries: IdeaGroupSummary[] = useMemo(() => {
-    const ideaMap = new Map<string, IdeaGroupSummary>();
+    // DB Idea / CollabDirect / Application conversations are authoritative; bookings fill any gaps
+    const userHandleLower = currentUserHandle.toLowerCase();
+    for (const dbConv of dbConversations) {
+      const key = getDedupeKey(dbConv);
+      if (dbConv.applicationId) seenAppIds.add(dbConv.applicationId.toLowerCase());
+      for (const appId of dbConv.applicationIds || []) {
+        seenAppIds.add(appId.toLowerCase());
+      }
+      if (dbConv.sourceType === "booking" && byKey.has(key)) {
+        continue;
+      }
 
-    // Process from ideas store
-    for (const idea of ideas) {
-      const isOwner = idea.ownerHandle.toLowerCase() === currentUserHandle.toLowerCase();
-      const groupConv = normalizeIdeaToConversation(idea, currentUserHandle, readState);
+      const loadedMsgs = dbMessagesByConvId[dbConv.id];
+      const latestLoaded =
+        loadedMsgs && loadedMsgs.length > 0 ? loadedMsgs[loadedMsgs.length - 1] : null;
+      const effectiveLatest = latestLoaded || dbConv.latestMessage;
+      const effectiveLatestAt = latestLoaded
+        ? Math.max(latestLoaded.timestampMs || 0, dbConv.latestActivityAt || 0)
+        : dbConv.latestActivityAt || 0;
+      const lastRead = readState[dbConv.id] || 0;
 
-      ideaMap.set(idea.ideaId, {
-        ideaId: idea.ideaId,
-        title: idea.title,
-        discipline: idea.discipline || idea.category || "Creative Collaboration",
-        relation: isOwner ? "my_idea" : "joined_idea",
-        status: idea.status,
-        isReadOnly: idea.isReadOnly,
-        groupConv,
-        directConvs: [],
-        applicationConvs: [],
+      let computedUnread = dbConv.unreadCount || 0;
+      if (loadedMsgs) {
+        computedUnread = loadedMsgs.filter(
+          (m) =>
+            (m.timestampMs || 0) > lastRead &&
+            m.senderHandle.toLowerCase() !== userHandleLower
+        ).length;
+      } else if (
+        effectiveLatest &&
+        (effectiveLatest.timestampMs || effectiveLatestAt) > lastRead &&
+        effectiveLatest.senderHandle.toLowerCase() !== userHandleLower
+      ) {
+        computedUnread = Math.max(computedUnread, 1);
+      } else if (lastRead >= effectiveLatestAt && lastRead > 0) {
+        computedUnread = 0;
+      }
+
+      byKey.set(key, {
+        ...dbConv,
+        latestMessage: effectiveLatest,
+        latestActivityAt: effectiveLatestAt,
+        latestActivityDisplay: latestLoaded?.timestamp
+          ? "Recently"
+          : dbConv.latestActivityDisplay,
+        unreadCount: computedUnread,
       });
     }
 
-    // Associate collaborator direct conversations with corresponding Idea
-    for (const collab of collabDirects) {
-      const conv = normalizeCollaboratorDirectToConversation(collab, currentUserHandle, readState);
-      if (conv) {
-        let entry = ideaMap.get(collab.ideaId);
-        if (!entry) {
-          const isOwner = collab.ownerHandle.toLowerCase() === currentUserHandle.toLowerCase();
-          entry = {
-            ideaId: collab.ideaId,
-            title: collab.ideaTitle,
-            discipline: "Creative Collaboration",
-            relation: isOwner ? "my_idea" : "joined_idea",
-            status: collab.status,
-            isReadOnly: collab.isReadOnly,
-            groupConv: null,
-            directConvs: [],
-            applicationConvs: [],
-          };
-          ideaMap.set(collab.ideaId, entry);
-        }
-        entry.directConvs.push(conv);
+    for (const localConv of localNonBookings) {
+      const key = getDedupeKey(localConv);
+      const localAppId = (localConv.applicationId || "").toLowerCase();
+      if (localAppId && seenAppIds.has(localAppId)) continue;
+      if (!byKey.has(key)) {
+        byKey.set(key, localConv);
       }
     }
 
-    // Associate applications with corresponding Idea
-    for (const app of applications) {
-      const conv = normalizeApplicationToConversation(app, currentUserHandle, readState);
-      if (conv) {
-        const entry = ideaMap.get(app.ideaId);
-        if (entry) {
+    // Sort by latest activity timestamp descending
+    return Array.from(byKey.values()).sort((a, b) => b.latestActivityAt - a.latestActivityAt);
+  }, [
+    ideas,
+    collabDirects,
+    applications,
+    bookings,
+    dbConversations,
+    dbMessagesByConvId,
+    currentUserHandle,
+    readState,
+  ]);
+
+  // Aggregate Ideas into Structured Group for the "Ideas" filter tab
+  // Includes My Ideas, Joined Ideas, Collaborator Directs, and Applicant threads (even without groupConv)
+  const ideaSummaries: IdeaGroupSummary[] = useMemo(() => {
+    const ideaMap = new Map<string, IdeaGroupSummary>();
+
+    for (const conv of allConversations) {
+      if (
+        conv.sourceType !== "idea" &&
+        conv.sourceType !== "collaborator_direct" &&
+        conv.sourceType !== "application"
+      ) {
+        continue;
+      }
+
+      const ideaKey = conv.ideaId || conv.sourceRecordId;
+      if (!ideaKey) continue;
+
+      let entry = ideaMap.get(ideaKey);
+      if (!entry) {
+        const localIdea = ideas.find((i) => i.ideaId === ideaKey);
+        entry = {
+          ideaId: ideaKey,
+          title: conv.title,
+          discipline:
+            conv.ideaCategory ||
+            localIdea?.discipline ||
+            localIdea?.category ||
+            (conv.sourceType === "idea" ? conv.subtitle : "") ||
+            "Creative Collaboration",
+          relation: conv.ideaRelation || "joined_idea",
+          status: conv.ideaStatus || localIdea?.status || (conv.isReadOnly ? "Archived" : "Active"),
+          isReadOnly: conv.isReadOnly,
+          groupConv: null,
+          directConvs: [],
+          applicationConvs: [],
+        };
+        ideaMap.set(ideaKey, entry);
+      }
+
+      if (conv.sourceType === "idea") {
+        entry.groupConv = conv;
+        entry.isReadOnly = conv.isReadOnly;
+        if (conv.ideaStatus) entry.status = conv.ideaStatus;
+        if (conv.ideaRelation) entry.relation = conv.ideaRelation;
+      } else if (conv.sourceType === "collaborator_direct") {
+        const handleKey = (conv.otherParty?.handle || conv.otherParty?.id || conv.id).toLowerCase();
+        if (
+          !entry.directConvs.some(
+            (d) => (d.otherParty?.handle || d.otherParty?.id || d.id).toLowerCase() === handleKey
+          )
+        ) {
+          entry.directConvs.push(conv);
+        }
+        entry.applicationConvs = entry.applicationConvs.filter(
+          (a) => (a.otherParty?.handle || a.otherParty?.id || a.id).toLowerCase() !== handleKey
+        );
+        if (conv.ideaRelation === "my_idea") entry.relation = "my_idea";
+      } else if (conv.sourceType === "application") {
+        const handleKey = (conv.otherParty?.handle || conv.otherParty?.id || conv.id).toLowerCase();
+        const alreadyPresent =
+          entry.directConvs.some(
+            (d) => (d.otherParty?.handle || d.otherParty?.id || d.id).toLowerCase() === handleKey
+          ) ||
+          entry.applicationConvs.some(
+            (a) => (a.otherParty?.handle || a.otherParty?.id || a.id).toLowerCase() === handleKey
+          );
+        if (!alreadyPresent) {
           entry.applicationConvs.push(conv);
         }
+        if (conv.ideaRelation === "my_idea") entry.relation = "my_idea";
       }
     }
 
-    return Array.from(ideaMap.values());
-  }, [ideas, collabDirects, applications, currentUserHandle, readState]);
+    return Array.from(ideaMap.values()).sort((a, b) => {
+      const latestA = Math.max(
+        a.groupConv?.latestActivityAt || 0,
+        ...a.directConvs.map((c) => c.latestActivityAt || 0),
+        ...a.applicationConvs.map((c) => c.latestActivityAt || 0)
+      );
+      const latestB = Math.max(
+        b.groupConv?.latestActivityAt || 0,
+        ...b.directConvs.map((c) => c.latestActivityAt || 0),
+        ...b.applicationConvs.map((c) => c.latestActivityAt || 0)
+      );
+      return latestB - latestA;
+    });
+  }, [allConversations, ideas]);
 
   // Helper to find conversation based on multiple resolution criteria
   const findMatchingConversation = useCallback(
@@ -326,19 +481,25 @@ export function MessagesClient() {
         if (match) return match;
       }
 
-      // 2. Specific application within an idea
+      // 2. Specific application within an idea (matches unified collaborator_direct too)
       if (applicationId) {
         const cleanAppId = applicationId.trim().toLowerCase();
         const cleanIdeaId = (ideaId || "").trim().toLowerCase();
         const match = allConversations.find((c) => {
-          if (c.sourceType !== "application") return false;
+          if (c.sourceType !== "application" && c.sourceType !== "collaborator_direct") {
+            return false;
+          }
           const cId = c.id.toLowerCase();
           const aId = (c.applicationId || "").toLowerCase();
           const sId = (c.sourceRecordId || "").toLowerCase();
           const iId = (c.ideaId || "").toLowerCase();
+          const inAppIds = (c.applicationIds || []).some(
+            (appId) => appId.toLowerCase() === cleanAppId
+          );
           const matchesApp =
             cId === cleanAppId ||
             aId === cleanAppId ||
+            inAppIds ||
             sId === cleanAppId ||
             cId.includes(cleanAppId);
           return matchesApp && (!cleanIdeaId || iId === cleanIdeaId);
@@ -518,89 +679,109 @@ export function MessagesClient() {
     }
   }, [activeConversationId, activeConversation, currentUserHandle]);
 
+  // Get full message list for active conversation from backend history or local store fallback
+  const activeMessages: NormalizedMessage[] = useMemo(() => {
+    if (!activeConversation) return [];
+
+    if (activeConversation.sourceType === "booking") {
+      const bkg = bookings.find(
+        (b) => b.id === activeConversation.sourceRecordId || b.id === activeConversation.id
+      );
+      if (bkg?.messages) {
+        return bkg.messages.map((m) => ({
+          id: m.id,
+          senderId: m.senderId,
+          senderName: m.senderName,
+          senderHandle: m.senderHandle,
+          content: m.content,
+          timestamp: m.timestamp,
+          timestampMs: Date.parse(m.timestamp) || Date.now(),
+          attachmentUrl: m.attachmentUrl,
+          attachmentType: m.attachmentType,
+          attachmentCaption: m.attachmentCaption,
+        }));
+      }
+      if (dbMessagesByConvId[activeConversation.id]) {
+        return dbMessagesByConvId[activeConversation.id];
+      }
+      return [];
+    }
+
+    if (dbMessagesByConvId[activeConversation.id]) {
+      return dbMessagesByConvId[activeConversation.id];
+    }
+
+    if (activeConversation.sourceType === "idea") {
+      const idea = ideas.find(
+        (i) => i.id === activeConversation.id || i.ideaId === activeConversation.sourceRecordId
+      );
+      if (idea?.messages) {
+        return idea.messages.map((m) => ({
+          id: m.id,
+          senderId: m.senderId,
+          senderName: m.senderName,
+          senderHandle: m.senderHandle,
+          content: m.content,
+          timestamp: m.timestamp,
+          timestampMs: m.createdAtMs,
+          attachmentUrl: m.attachmentUrl,
+          attachmentType: m.attachmentType,
+          attachmentCaption: m.attachmentCaption,
+        }));
+      }
+      return activeConversation.latestMessage ? [activeConversation.latestMessage] : [];
+    }
+
+    if (activeConversation.sourceType === "collaborator_direct") {
+      const collab = collabDirects.find((c) => c.id === activeConversation.id);
+      if (collab?.messages) {
+        return collab.messages.map((m) => ({
+          id: m.id,
+          senderId: m.senderId,
+          senderName: m.senderName,
+          senderHandle: m.senderHandle,
+          content: m.content,
+          timestamp: m.timestamp,
+          timestampMs: m.createdAtMs,
+          attachmentUrl: m.attachmentUrl,
+          attachmentType: m.attachmentType,
+          attachmentCaption: m.attachmentCaption,
+        }));
+      }
+      return activeConversation.latestMessage ? [activeConversation.latestMessage] : [];
+    }
+
+    if (activeConversation.sourceType === "application") {
+      const app = applications.find(
+        (a) =>
+          a.id === activeConversation.id || a.applicationId === activeConversation.sourceRecordId
+      );
+      if (app?.messages) {
+        return app.messages.map((m) => ({
+          id: m.id,
+          senderId: m.senderId,
+          senderName: m.senderName,
+          senderHandle: m.senderHandle,
+          content: m.content,
+          timestamp: m.timestamp,
+          timestampMs: m.createdAtMs,
+          attachmentUrl: m.attachmentUrl,
+          attachmentType: m.attachmentType,
+          attachmentCaption: m.attachmentCaption,
+        }));
+      }
+      return activeConversation.latestMessage ? [activeConversation.latestMessage] : [];
+    }
+
+    return [];
+  }, [activeConversation, bookings, ideas, collabDirects, applications, dbMessagesByConvId]);
+
   // Scroll to bottom of message thread *internally within container only*, avoiding page window jump
   useEffect(() => {
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
     }
-  }, [activeConversationId, activeConversation?.latestActivityAt]);
-
-  // Get full message list for active conversation from respective store
-  const activeMessages: NormalizedMessage[] = useMemo(() => {
-    if (!activeConversation) return [];
-
-    if (activeConversation.sourceType === "booking") {
-      const bkg = bookings.find((b) => b.id === activeConversation.sourceRecordId || b.id === activeConversation.id);
-      if (!bkg || !bkg.messages) return [];
-      return bkg.messages.map((m) => ({
-        id: m.id,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        senderHandle: m.senderHandle,
-        content: m.content,
-        timestamp: m.timestamp,
-        timestampMs: Date.parse(m.timestamp) || Date.now(),
-        attachmentUrl: m.attachmentUrl,
-        attachmentType: m.attachmentType,
-        attachmentCaption: m.attachmentCaption,
-      }));
-    }
-
-    if (activeConversation.sourceType === "idea") {
-      const idea = ideas.find((i) => i.id === activeConversation.id || i.ideaId === activeConversation.sourceRecordId);
-      if (!idea || !idea.messages) return [];
-      return idea.messages.map((m) => ({
-        id: m.id,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        senderHandle: m.senderHandle,
-        content: m.content,
-        timestamp: m.timestamp,
-        timestampMs: m.createdAtMs,
-        attachmentUrl: m.attachmentUrl,
-        attachmentType: m.attachmentType,
-        attachmentCaption: m.attachmentCaption,
-      }));
-    }
-
-    if (activeConversation.sourceType === "collaborator_direct") {
-      const collab = collabDirects.find((c) => c.id === activeConversation.id);
-      if (!collab || !collab.messages) return [];
-      return collab.messages.map((m) => ({
-        id: m.id,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        senderHandle: m.senderHandle,
-        content: m.content,
-        timestamp: m.timestamp,
-        timestampMs: m.createdAtMs,
-        attachmentUrl: m.attachmentUrl,
-        attachmentType: m.attachmentType,
-        attachmentCaption: m.attachmentCaption,
-      }));
-    }
-
-    if (activeConversation.sourceType === "application") {
-      const app = applications.find(
-        (a) => a.id === activeConversation.id || a.applicationId === activeConversation.sourceRecordId
-      );
-      if (!app || !app.messages) return [];
-      return app.messages.map((m) => ({
-        id: m.id,
-        senderId: m.senderId,
-        senderName: m.senderName,
-        senderHandle: m.senderHandle,
-        content: m.content,
-        timestamp: m.timestamp,
-        timestampMs: m.createdAtMs,
-        attachmentUrl: m.attachmentUrl,
-        attachmentType: m.attachmentType,
-        attachmentCaption: m.attachmentCaption,
-      }));
-    }
-
-    return [];
-  }, [activeConversation, bookings, ideas, collabDirects, applications]);
+  }, [activeConversationId, activeMessages.length, activeConversation?.latestActivityAt]);
 
   // Booking counts for direction sub-filters
   const bookingCounts = useMemo(() => {
@@ -648,6 +829,37 @@ export function MessagesClient() {
     return result;
   }, [allConversations, activeTab, bookingSubFilter, searchQuery]);
 
+  // Filter Ideas tab summaries by searchQuery
+  const filteredIdeaSummaries: IdeaGroupSummary[] = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return ideaSummaries;
+
+    return ideaSummaries.filter((summary) => {
+      const relationText = summary.relation === "my_idea" ? "my idea" : "joined idea";
+      if (
+        summary.title.toLowerCase().includes(query) ||
+        summary.discipline.toLowerCase().includes(query) ||
+        summary.status.toLowerCase().includes(query) ||
+        relationText.includes(query)
+      ) {
+        return true;
+      }
+
+      const nested = [
+        ...(summary.groupConv ? [summary.groupConv] : []),
+        ...summary.directConvs,
+        ...summary.applicationConvs,
+      ];
+      return nested.some(
+        (c) =>
+          c.otherParty.name.toLowerCase().includes(query) ||
+          c.otherParty.handle.toLowerCase().includes(query) ||
+          (c.subtitle || "").toLowerCase().includes(query) ||
+          (c.latestMessage?.content || "").toLowerCase().includes(query)
+      );
+    });
+  }, [ideaSummaries, searchQuery]);
+
   // Selected Idea drilled-down summary
   const currentDrilledIdea = useMemo(() => {
     if (!selectedIdeaIdForDrilldown) return null;
@@ -661,8 +873,89 @@ export function MessagesClient() {
     if (!activeConversation || activeConversation.isReadOnly) return;
 
     setSending(true);
+    setSendError(null);
     const content = draft.trim();
     const currentAttachment = attachment;
+    const fallbackText =
+      content ||
+      (currentAttachment?.caption ? `[Attachment: ${currentAttachment.caption}]` : "[Attachment]");
+
+    const dispatchIdeaChannelPost = async (): Promise<{
+      ok: boolean;
+      errorMessage?: string;
+      normalized?: NormalizedMessage;
+    }> => {
+      try {
+        const res = await fetch(
+          `/api/messages/conversations/${encodeURIComponent(activeConversation.id)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              content,
+              ...(currentAttachment
+                ? {
+                    attachment: currentAttachment,
+                    attachmentUrl: currentAttachment.url,
+                    attachmentType: currentAttachment.type,
+                    attachmentCaption: currentAttachment.caption,
+                  }
+                : {}),
+            }),
+          }
+        );
+
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          return {
+            ok: false,
+            errorMessage: json?.error?.message || "Unable to send message.",
+          };
+        }
+
+        const serverMsg = json?.data;
+        const tsMs =
+          typeof serverMsg?.timestampMs === "number" ? serverMsg.timestampMs : Date.now();
+        const normalized: NormalizedMessage = {
+          id: serverMsg?.id || `msg-${tsMs}`,
+          senderId: serverMsg?.senderId || currentUserId,
+          senderName: serverMsg?.senderName || currentUserName,
+          senderHandle: serverMsg?.senderHandle || currentUserHandle,
+          content: serverMsg?.content || fallbackText,
+          timestamp: serverMsg?.timestamp || "Just now",
+          timestampMs: tsMs,
+          attachmentUrl: serverMsg?.attachmentUrl ?? currentAttachment?.url,
+          attachmentType: serverMsg?.attachmentType ?? currentAttachment?.type,
+          attachmentCaption: serverMsg?.attachmentCaption ?? currentAttachment?.caption,
+        };
+
+        setDbMessagesByConvId((prev) => {
+          const existing = prev[activeConversation.id] || [];
+          const next = existing.some((m) => m.id === normalized.id)
+            ? existing
+            : [...existing, normalized];
+          return { ...prev, [activeConversation.id]: next };
+        });
+
+        setDbConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConversation.id
+              ? {
+                  ...c,
+                  latestMessage: normalized,
+                  latestActivityAt: tsMs,
+                  latestActivityDisplay: "Just now",
+                }
+              : c
+          )
+        );
+
+        markConversationAsRead(currentUserHandle, activeConversation.id, tsMs);
+        return { ok: true, normalized };
+      } catch {
+        return { ok: true };
+      }
+    };
 
     try {
       // 1. Booking message dispatch (both incoming client bookings and outgoing creator bookings)
@@ -731,110 +1024,130 @@ export function MessagesClient() {
 
       // 2. Idea Group message dispatch
       else if (activeConversation.sourceType === "idea") {
+        const result = await dispatchIdeaChannelPost();
+        if (!result.ok) {
+          setSendError(result.errorMessage || "Unable to send message.");
+          return;
+        }
+
+        const msgRecord = result.normalized;
         const newMsg: IdeaMessageItem = {
-          id: `msg-idea-${Date.now()}`,
-          senderId: currentUserId,
-          senderName: currentUserName,
-          senderHandle: currentUserHandle,
+          id: msgRecord?.id || `msg-idea-${Date.now()}`,
+          senderId: msgRecord?.senderId || currentUserId,
+          senderName: msgRecord?.senderName || currentUserName,
+          senderHandle: msgRecord?.senderHandle || currentUserHandle,
           senderTone: "#203B35",
-          content: content || (currentAttachment?.caption ? `[Attachment: ${currentAttachment.caption}]` : "[Attachment]"),
-          timestamp: "Just now",
-          createdAtMs: Date.now(),
-          attachmentUrl: currentAttachment?.url,
-          attachmentType: currentAttachment?.type,
-          attachmentCaption: currentAttachment?.caption,
+          content: msgRecord?.content || fallbackText,
+          timestamp: msgRecord?.timestamp || "Just now",
+          createdAtMs: msgRecord?.timestampMs || Date.now(),
+          attachmentUrl: msgRecord?.attachmentUrl ?? currentAttachment?.url,
+          attachmentType: msgRecord?.attachmentType ?? currentAttachment?.type,
+          attachmentCaption: msgRecord?.attachmentCaption ?? currentAttachment?.caption,
         };
 
-        const updated = ideas.map((i) => {
-          if (i.id === activeConversation.id || i.ideaId === activeConversation.sourceRecordId) {
-            return {
-              ...i,
-              messages: [...(i.messages || []), newMsg],
-              updatedAtMs: Date.now(),
-            };
-          }
-          return i;
-        });
-        saveStoredIdeaConversations(updated);
-        setIdeas(updated);
-
-        fetch(`/api/messages/conversations/${activeConversation.id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content }),
-        }).catch(() => {});
+        const hasLocal = ideas.some(
+          (i) => i.id === activeConversation.id || i.ideaId === activeConversation.sourceRecordId
+        );
+        if (hasLocal) {
+          const updated = ideas.map((i) => {
+            if (i.id === activeConversation.id || i.ideaId === activeConversation.sourceRecordId) {
+              return {
+                ...i,
+                messages: [...(i.messages || []), newMsg],
+                updatedAtMs: Date.now(),
+              };
+            }
+            return i;
+          });
+          saveStoredIdeaConversations(updated);
+          setIdeas(updated);
+        }
       }
 
       // 3. Collaborator Direct message dispatch
       else if (activeConversation.sourceType === "collaborator_direct") {
+        const result = await dispatchIdeaChannelPost();
+        if (!result.ok) {
+          setSendError(result.errorMessage || "Unable to send message.");
+          return;
+        }
+
+        const msgRecord = result.normalized;
         const newMsg: IdeaMessageItem = {
-          id: `msg-collab-${Date.now()}`,
-          senderId: currentUserId,
-          senderName: currentUserName,
-          senderHandle: currentUserHandle,
+          id: msgRecord?.id || `msg-collab-${Date.now()}`,
+          senderId: msgRecord?.senderId || currentUserId,
+          senderName: msgRecord?.senderName || currentUserName,
+          senderHandle: msgRecord?.senderHandle || currentUserHandle,
           senderTone: "#203B35",
-          content: content || (currentAttachment?.caption ? `[Attachment: ${currentAttachment.caption}]` : "[Attachment]"),
-          timestamp: "Just now",
-          createdAtMs: Date.now(),
-          attachmentUrl: currentAttachment?.url,
-          attachmentType: currentAttachment?.type,
-          attachmentCaption: currentAttachment?.caption,
+          content: msgRecord?.content || fallbackText,
+          timestamp: msgRecord?.timestamp || "Just now",
+          createdAtMs: msgRecord?.timestampMs || Date.now(),
+          attachmentUrl: msgRecord?.attachmentUrl ?? currentAttachment?.url,
+          attachmentType: msgRecord?.attachmentType ?? currentAttachment?.type,
+          attachmentCaption: msgRecord?.attachmentCaption ?? currentAttachment?.caption,
         };
 
-        const updated = collabDirects.map((c) => {
-          if (c.id === activeConversation.id) {
-            return {
-              ...c,
-              messages: [...(c.messages || []), newMsg],
-              updatedAtMs: Date.now(),
-            };
-          }
-          return c;
-        });
-        saveStoredCollaboratorDirectConversations(updated);
-        setCollabDirects(updated);
-
-        fetch(`/api/messages/conversations/${activeConversation.id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content }),
-        }).catch(() => {});
+        const hasLocal = collabDirects.some((c) => c.id === activeConversation.id);
+        if (hasLocal) {
+          const updated = collabDirects.map((c) => {
+            if (c.id === activeConversation.id) {
+              return {
+                ...c,
+                messages: [...(c.messages || []), newMsg],
+                updatedAtMs: Date.now(),
+              };
+            }
+            return c;
+          });
+          saveStoredCollaboratorDirectConversations(updated);
+          setCollabDirects(updated);
+        }
       }
 
       // 4. Application message dispatch
       else if (activeConversation.sourceType === "application") {
+        const result = await dispatchIdeaChannelPost();
+        if (!result.ok) {
+          setSendError(result.errorMessage || "Unable to send message.");
+          return;
+        }
+
+        const msgRecord = result.normalized;
         const newMsg = {
-          id: `msg-app-${Date.now()}`,
-          senderId: currentUserId,
-          senderName: currentUserName,
-          senderHandle: currentUserHandle,
+          id: msgRecord?.id || `msg-app-${Date.now()}`,
+          senderId: msgRecord?.senderId || currentUserId,
+          senderName: msgRecord?.senderName || currentUserName,
+          senderHandle: msgRecord?.senderHandle || currentUserHandle,
           senderTone: "#203B35",
-          content: content || (currentAttachment?.caption ? `[Attachment: ${currentAttachment.caption}]` : "[Attachment]"),
-          timestamp: "Just now",
-          createdAtMs: Date.now(),
-          attachmentUrl: currentAttachment?.url,
-          attachmentType: currentAttachment?.type,
-          attachmentCaption: currentAttachment?.caption,
+          content: msgRecord?.content || fallbackText,
+          timestamp: msgRecord?.timestamp || "Just now",
+          createdAtMs: msgRecord?.timestampMs || Date.now(),
+          attachmentUrl: msgRecord?.attachmentUrl ?? currentAttachment?.url,
+          attachmentType: msgRecord?.attachmentType ?? currentAttachment?.type,
+          attachmentCaption: msgRecord?.attachmentCaption ?? currentAttachment?.caption,
         };
 
-        const updated = applications.map((a) => {
-          if (a.id === activeConversation.id || a.applicationId === activeConversation.sourceRecordId) {
-            return {
-              ...a,
-              messages: [...(a.messages || []), newMsg],
-              updatedAtMs: Date.now(),
-            };
-          }
-          return a;
-        });
-        saveStoredApplicationConversations(updated);
-        setApplications(updated);
-
-        fetch(`/api/messages/conversations/${activeConversation.id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content }),
-        }).catch(() => {});
+        const hasLocal = applications.some(
+          (a) =>
+            a.id === activeConversation.id || a.applicationId === activeConversation.sourceRecordId
+        );
+        if (hasLocal) {
+          const updated = applications.map((a) => {
+            if (
+              a.id === activeConversation.id ||
+              a.applicationId === activeConversation.sourceRecordId
+            ) {
+              return {
+                ...a,
+                messages: [...(a.messages || []), newMsg],
+                updatedAtMs: Date.now(),
+              };
+            }
+            return a;
+          });
+          saveStoredApplicationConversations(updated);
+          setApplications(updated);
+        }
       }
 
       setDraft("");
@@ -1207,7 +1520,7 @@ export function MessagesClient() {
                                     : "text-stone-500"
                                 }`}
                               >
-                                {conv.latestMessage?.content || "Direct collaborator conversation"}
+                                {conv.latestMessage?.content || "Private 1-on-1 conversation"}
                               </p>
                             </button>
                           ))}
@@ -1228,7 +1541,7 @@ export function MessagesClient() {
                                   {conv.otherParty.name}
                                 </span>
                                 <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#C8BDE0]/20 text-[#203B35] font-medium">
-                                  Applicant
+                                  {currentDrilledIdea.relation === "my_idea" ? "Applicant" : "Owner"}
                                 </span>
                               </div>
                               <p
@@ -1238,7 +1551,7 @@ export function MessagesClient() {
                                     : "text-stone-500"
                                 }`}
                               >
-                                {conv.latestMessage?.content || "Application inquiry"}
+                                {conv.latestMessage?.content || "Private 1-on-1 conversation"}
                               </p>
                             </button>
                           ))}
@@ -1254,45 +1567,64 @@ export function MessagesClient() {
                       individual channels:
                     </div>
 
-                    {ideaSummaries.map((ideaSummary) => (
-                      <button
-                        key={ideaSummary.ideaId}
-                        type="button"
-                        onClick={() => setSelectedIdeaIdForDrilldown(ideaSummary.ideaId)}
-                        className="w-full text-left p-3.5 bg-white hover:bg-[#FAF8F3] rounded-xl border border-[#203B35]/10 transition-all hover:border-[#203B35]/25 shadow-sm group"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                              ideaSummary.relation === "my_idea"
-                                ? "bg-[#203B35] text-[#F6F3EB]"
-                                : "bg-[#9DB5A5]/25 text-[#203B35]"
-                            }`}
-                          >
-                            {ideaSummary.relation === "my_idea" ? "My Idea" : "Joined Idea"}
-                          </span>
-                          <span className="text-[11px] text-stone-400 font-mono">
-                            {ideaSummary.status}
-                          </span>
-                        </div>
-                        <h4 className="font-serif text-[15px] text-[#203B35] font-medium mt-1.5 group-hover:text-[#203B35]">
-                          {ideaSummary.title}
-                        </h4>
-                        <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#203B35]/5 text-xs text-stone-500">
-                          <span>
-                            {ideaSummary.directConvs.length + ideaSummary.applicationConvs.length > 0
-                              ? `1 Group · ${
+                    {filteredIdeaSummaries.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-stone-500 space-y-2">
+                        <Lightbulb className="h-7 w-7 mx-auto text-stone-300" />
+                        <p className="font-medium text-[#203B35]">
+                          {searchQuery.trim()
+                            ? "No matching ideas found"
+                            : "No Idea conversations yet"}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          {searchQuery.trim()
+                            ? "Try searching by idea title, participant, or message."
+                            : "Apply to an Idea or collaborate on one to unlock Idea messaging."}
+                        </p>
+                      </div>
+                    ) : (
+                      filteredIdeaSummaries.map((ideaSummary) => (
+                        <button
+                          key={ideaSummary.ideaId}
+                          type="button"
+                          onClick={() => setSelectedIdeaIdForDrilldown(ideaSummary.ideaId)}
+                          className="w-full text-left p-3.5 bg-white hover:bg-[#FAF8F3] rounded-xl border border-[#203B35]/10 transition-all hover:border-[#203B35]/25 shadow-sm group"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                ideaSummary.relation === "my_idea"
+                                  ? "bg-[#203B35] text-[#F6F3EB]"
+                                  : "bg-[#9DB5A5]/25 text-[#203B35]"
+                              }`}
+                            >
+                              {ideaSummary.relation === "my_idea" ? "My Idea" : "Joined Idea"}
+                            </span>
+                            <span className="text-[11px] text-stone-400 font-mono">
+                              {ideaSummary.status}
+                            </span>
+                          </div>
+                          <h4 className="font-serif text-[15px] text-[#203B35] font-medium mt-1.5 group-hover:text-[#203B35]">
+                            {ideaSummary.title}
+                          </h4>
+                          <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#203B35]/5 text-xs text-stone-500">
+                            <span>
+                              {(() => {
+                                const oneOnOneCount =
                                   ideaSummary.directConvs.length +
-                                  ideaSummary.applicationConvs.length
-                                } 1-on-1`
-                              : "1 Team Group"}
-                          </span>
-                          <span className="text-[#203B35] font-semibold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                            Open <ChevronRight className="h-3 w-3" />
-                          </span>
-                        </div>
-                      </button>
-                    ))}
+                                  ideaSummary.applicationConvs.length;
+                                const parts: string[] = [];
+                                if (ideaSummary.groupConv) parts.push("1 Group");
+                                if (oneOnOneCount > 0) parts.push(`${oneOnOneCount} 1-on-1`);
+                                return parts.join(" · ") || "No active threads";
+                              })()}
+                            </span>
+                            <span className="text-[#203B35] font-semibold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
+                              Open <ChevronRight className="h-3 w-3" />
+                            </span>
+                          </div>
+                        </button>
+                      ))
+                    )}
                   </div>
                 )
               ) : (
@@ -1472,9 +1804,7 @@ export function MessagesClient() {
                             : "Incoming client booking · Coordinate service requirements, schedule, and deliverables"
                           : activeConversation.sourceType === "idea"
                           ? "Shared Idea collaboration channel · Team discussion for active collaborators"
-                          : activeConversation.sourceType === "collaborator_direct"
-                          ? "Authorized 1-on-1 collaborator discussion · Private between owner and collaborator"
-                          : "Application inquiry channel · Confidential applicant discussion"}
+                          : "Private 1-on-1 Idea discussion · Owner & participant channel"}
                       </span>
                     </div>
                   </div>
@@ -1591,6 +1921,19 @@ export function MessagesClient() {
                     onSubmit={handleSendMessage}
                     className="p-3 border-t border-[#203B35]/10 bg-white"
                   >
+                    {sendError && (
+                      <div className="mb-2 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center justify-between gap-2">
+                        <span>{sendError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setSendError(null)}
+                          className="text-red-500 hover:text-red-700"
+                          title="Dismiss error"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
                     {/* Active pending attachment pill */}
                     {attachment && (
                       <div className="mb-2 p-2.5 bg-[#FAF8F3] rounded-xl border border-[#203B35]/15 flex items-center justify-between text-xs shadow-sm">

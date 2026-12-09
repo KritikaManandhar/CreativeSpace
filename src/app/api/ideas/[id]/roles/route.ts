@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CreateIdeaRoleInputSchema } from "@/lib/validations/idea";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
-import { logIdeaActivity } from "@/lib/ideas";
+import { logIdeaActivity, revalidateIdeaPaths } from "@/lib/ideas";
 import { IdeaActivityAction, Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     const idea = await prisma.idea.findUnique({
       where: { id },
-      select: { ownerId: true },
+      select: { ownerId: true, owner: { select: { username: true } } },
     });
 
     if (!idea) {
@@ -76,6 +76,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       roleId: newRole.id,
       title: newRole.title,
     });
+
+    revalidateIdeaPaths(id, idea.owner?.username);
 
     return apiSuccess(
       {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -334,6 +334,10 @@ export function CategoryIdeaPlaceholder({ category }: { category: string }) {
 export function ProfileIdeaCard({ idea, onSelectIdea }: ProfileIdeaCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const safeCoverUrl = resolveSafeCardMediaUrl(idea.coverImage);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [safeCoverUrl]);
 
   const isInProgress = idea.status === "InProgress";
   const isCompleted = idea.status === "Completed";
