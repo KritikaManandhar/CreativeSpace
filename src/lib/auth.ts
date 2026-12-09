@@ -269,6 +269,22 @@ export async function getCurrentUser(): Promise<AuthenticatedSessionUser | null>
       return null;
     }
 
+    // Throttled true activity telemetry: refresh lastActiveAt at most once every 5 minutes
+    const nowMs = Date.now();
+    const lastActiveMs = dbUser.lastActiveAt ? new Date(dbUser.lastActiveAt).getTime() : 0;
+    if (!lastActiveMs || nowMs - lastActiveMs > 5 * 60 * 1000) {
+      try {
+        if (typeof (prisma.user as { update?: unknown })?.update === "function") {
+          await prisma.user.update({
+            where: { id: dbUser.id },
+            data: { lastActiveAt: new Date(nowMs) },
+          });
+        }
+      } catch {
+        // Non-blocking activity touch
+      }
+    }
+
     return toSafeSessionUser(dbUser);
   } catch {
     return null;

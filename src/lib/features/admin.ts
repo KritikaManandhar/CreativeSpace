@@ -27,7 +27,13 @@ export interface AdminReportRecord {
   targetId: string;
   reason: string;
   status: ModerationReportStatus;
+  resolutionNote?: string | null;
+  resolvedById?: string | null;
+  resolvedAt?: string | null;
   createdAt: string;
+  targetTitle?: string | null;
+  targetSubtitle?: string | null;
+  targetHref?: string | null;
   reporter?: {
     id: string;
     username: string;
@@ -48,6 +54,205 @@ export interface AdminDashboardSnapshot {
   categories: AdminCategoryRecord[];
 }
 
+export interface AdminOverviewDeltas {
+  bucketLabel: string;
+  prevBucketLabel: string | null;
+  newUsers: number;
+  prevNewUsers: number;
+  newContent: number;
+  prevNewContent: number;
+  newIdeas: number;
+  newProjects: number;
+  newPosts: number;
+  newServices: number;
+  newBookings: number;
+  prevNewBookings: number;
+  completedBookings: number;
+  prevCompletedBookings: number;
+  promoImpressions: number;
+  prevPromoImpressions: number;
+  promoRedemptions: number;
+  prevPromoRedemptions: number;
+}
+
+export interface AdminOverviewStats {
+  totalUsers: number;
+  activeUsers: number;
+  standingActiveUsers: number;
+  activeUsers7d: number;
+  activeUsers30d: number;
+  suspendedUsers: number;
+  recentUsersCount: number;
+  newUsersLast30Days: number;
+  totalIdeas: number;
+  totalProjects: number;
+  totalPosts: number;
+  totalServices: number;
+  activeServices: number;
+  totalBookings: number;
+  activeBookings: number;
+  completedBookings: number;
+  closedBookings: number;
+  pendingReports: number;
+  resolvedReports: number;
+  dismissedReports: number;
+  totalReports: number;
+  activePromotions: number;
+  totalPromotions: number;
+  totalCategories: number;
+  totalAssets: number;
+  totalStorageMB: number;
+  deltas: AdminOverviewDeltas;
+}
+
+export interface UserGrowthPoint {
+  label: string;
+  newUsers: number;
+  totalUsers: number;
+  activeUsers: number;
+}
+
+export interface ContentGrowthPoint {
+  label: string;
+  ideas: number;
+  projects: number;
+  posts: number;
+  services: number;
+  total: number;
+}
+
+export interface BookingActivityPoint {
+  label: string;
+  total: number;
+  active: number;
+  completed: number;
+  other: number;
+}
+
+export interface PromotionActivityPoint {
+  label: string;
+  activePromotions: number;
+  impressions: number;
+  clicks: number;
+  redemptions: number;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  role: "USER" | "ADMIN" | "CREATOR" | "VIEWER";
+  isSuspended: boolean;
+  suspendedAt?: string | null;
+  suspendedReason?: string | null;
+  disciplines?: unknown;
+  lastActiveAt?: string | null;
+  createdAt: string;
+  _count?: {
+    createdProjects: number;
+    createdIdeas: number;
+    createdPosts: number;
+    creatorServices: number;
+    bookingsAsClient: number;
+    bookingsAsCreator: number;
+  };
+}
+
+export interface AdminBookingRecord {
+  id: string;
+  status: string;
+  projectTitle?: string | null;
+  agreedPriceInMinorUnits: number;
+  currency: string;
+  durationMinutes?: number;
+  scheduledDateLabel?: string | null;
+  timeSlotLabel?: string | null;
+  requestedStartsAt?: string;
+  confirmedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  service?: { id?: string; title: string; category?: string } | null;
+  creator?: { id: string; username: string; displayName: string } | null;
+  client?: { id: string; username: string; displayName: string } | null;
+}
+
+export type PromotionStatusValue = "Draft" | "Active" | "Scheduled" | "Paused" | "Ended";
+export type PromotionTypeValue =
+  | "FeaturedCreator"
+  | "PlatformBanner"
+  | "CampaignBoost"
+  | "BookingDiscount"
+  | "SpotlightChallenge";
+
+export interface AdminPromotionRecord {
+  id: string;
+  title: string;
+  description?: string | null;
+  code?: string | null;
+  type: PromotionTypeValue;
+  status: PromotionStatusValue;
+  targetScope: string;
+  placement: string;
+  discountPct?: number | null;
+  impressions: number;
+  clicks: number;
+  redemptions: number;
+  startsAt: string;
+  endsAt?: string | null;
+  createdAt: string;
+  createdBy?: { id: string; username: string; displayName: string } | null;
+}
+
+export interface AdminActivityRecord {
+  id: string;
+  adminId: string;
+  action: string;
+  targetType: string;
+  targetId?: string | null;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+  admin?: {
+    id: string;
+    username: string;
+    displayName: string;
+    email?: string | null;
+    avatarUrl?: string | null;
+  } | null;
+}
+
+export interface AdminOverviewResponse {
+  stats: AdminOverviewStats;
+  charts: {
+    range: "30d" | "6m";
+    userGrowth: UserGrowthPoint[];
+    contentGrowth: ContentGrowthPoint[];
+    bookingActivity: BookingActivityPoint[];
+    promotionActivity: PromotionActivityPoint[];
+  };
+  users: {
+    activeCount: number;
+    suspendedCount: number;
+    recent: AdminUserRecord[];
+    suspended: AdminUserRecord[];
+  };
+  bookings: {
+    active: AdminBookingRecord[];
+    completed: AdminBookingRecord[];
+  };
+  moderation: {
+    pendingReports: AdminReportRecord[];
+    unresolvedCount: number;
+  };
+  promotions: {
+    active: AdminPromotionRecord[];
+    all: AdminPromotionRecord[];
+  };
+  recentAdminActivities: AdminActivityRecord[];
+}
+
 export async function fetchAdminDashboardData(): Promise<AdminDashboardSnapshot> {
   const [statsRes, reportsRes, categoriesRes] = await Promise.all([
     fetch("/api/admin/stats", { cache: "no-store" }),
@@ -64,14 +269,150 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardSnapshot>
   return { stats, reports, categories };
 }
 
+export async function fetchAdminOverview(
+  range: "30d" | "6m" = "6m"
+): Promise<AdminOverviewResponse> {
+  const res = await fetch(`/api/admin/overview?range=${encodeURIComponent(range)}`, {
+    cache: "no-store",
+  });
+  return parseApiResponse<AdminOverviewResponse>(res, "Failed to load admin overview");
+}
+
+export async function fetchAdminUsers(params?: {
+  status?: "all" | "active" | "suspended" | "recent";
+  q?: string;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.q) sp.set("q", params.q);
+  const res = await fetch(`/api/admin/users?${sp.toString()}`, { cache: "no-store" });
+  return parseApiResponse<{
+    summary: {
+      totalUsers: number;
+      activeUsers: number;
+      suspendedUsers: number;
+      recentUsers: number;
+    };
+    users: AdminUserRecord[];
+  }>(res, "Failed to load platform users");
+}
+
+export async function updateAdminUser(
+  userId: string,
+  payload: {
+    action: "suspend" | "unsuspend" | "set_role";
+    reason?: string;
+    role?: "USER" | "ADMIN";
+  }
+) {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminUserRecord>(res, "Failed to update user status");
+}
+
+export async function fetchAdminContent(q?: string) {
+  const sp = new URLSearchParams();
+  if (q) sp.set("q", q);
+  const res = await fetch(`/api/admin/content?${sp.toString()}`, { cache: "no-store" });
+  return parseApiResponse<{
+    summary: {
+      totalIdeas: number;
+      totalProjects: number;
+      totalPosts: number;
+      totalServices: number;
+    };
+    ideas: any[];
+    projects: any[];
+    posts: any[];
+    services: any[];
+  }>(res, "Failed to load platform content");
+}
+
+export async function fetchAdminBookings(status: "all" | "active" | "completed" | "closed" = "all") {
+  const res = await fetch(`/api/admin/bookings?status=${encodeURIComponent(status)}`, {
+    cache: "no-store",
+  });
+  return parseApiResponse<{
+    summary: {
+      totalBookings: number;
+      activeBookings: number;
+      completedBookings: number;
+      closedBookings: number;
+    };
+    bookings: AdminBookingRecord[];
+  }>(res, "Failed to load platform bookings");
+}
+
+export async function fetchAdminPromotions() {
+  const res = await fetch("/api/admin/promotions", { cache: "no-store" });
+  return parseApiResponse<{
+    summary: {
+      totalPromotions: number;
+      activePromotions: number;
+      totalImpressions: number;
+      totalClicks: number;
+      totalRedemptions: number;
+    };
+    promotions: AdminPromotionRecord[];
+  }>(res, "Failed to load promotions");
+}
+
+export async function createAdminPromotion(payload: {
+  title: string;
+  description?: string;
+  code?: string | null;
+  type: PromotionTypeValue;
+  status: PromotionStatusValue;
+  targetScope: string;
+  placement: string;
+  discountPct?: number | null;
+  endsAt?: string | null;
+}) {
+  const res = await fetch("/api/admin/promotions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminPromotionRecord>(res, "Failed to create promotion");
+}
+
+export async function updateAdminPromotion(
+  id: string,
+  payload: { status?: PromotionStatusValue; title?: string }
+) {
+  const res = await fetch(`/api/admin/promotions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminPromotionRecord>(res, "Failed to update promotion");
+}
+
+export async function deleteAdminPromotion(id: string) {
+  const res = await fetch(`/api/admin/promotions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  return parseApiResponse<{ deleted: boolean; id: string }>(res, "Failed to delete promotion");
+}
+
+export async function fetchAdminReports(status?: ModerationReportStatus) {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  const res = await fetch(`/api/admin/reports${query}`, { cache: "no-store" });
+  return parseApiResponse<AdminReportRecord[]>(res, "Failed to load moderation reports");
+}
+
 export async function resolveAdminReport(
   reportId: string,
-  status: "Resolved" | "Dismissed"
+  status: "Resolved" | "Dismissed" | "Open",
+  resolutionNote?: string
 ): Promise<AdminReportRecord> {
   const res = await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, ...(resolutionNote ? { resolutionNote } : {}) }),
   });
   return parseApiResponse<AdminReportRecord>(res, "Failed to update report status");
 }
@@ -83,4 +424,12 @@ export async function createAdminCategory(name: string): Promise<AdminCategoryRe
     body: JSON.stringify({ name: name.trim() }),
   });
   return parseApiResponse<AdminCategoryRecord>(res, "Failed to create category");
+}
+
+export async function fetchAdminActivities(limit: number = 50) {
+  const res = await fetch(`/api/admin/activity?limit=${limit}`, { cache: "no-store" });
+  return parseApiResponse<{ activities: AdminActivityRecord[] }>(
+    res,
+    "Failed to load administrative activity logs"
+  );
 }

@@ -113,6 +113,10 @@ enum ReportTargetType {
   Project
   User
   Comment
+  Idea
+  Post
+  Service
+  Booking
 }
 
 enum ReportStatus {
@@ -231,11 +235,15 @@ model User {
   disciplines   Json          @default("[]")
   socialLinks   Json?
   socialPrivacy SocialPrivacy @default(Public)
-  role          UserRole      @default(USER)
-  timezone      String        @default("UTC")
-  isAdmin       Boolean       @default(false)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  role            UserRole      @default(USER)
+  timezone        String        @default("UTC")
+  isAdmin         Boolean       @default(false)
+  isSuspended     Boolean       @default(false)
+  suspendedAt     DateTime?
+  suspendedReason String?
+  lastActiveAt    DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   createdProjects     Project[]             @relation("ProjectCreator")
   collaborations      ProjectCollaborator[] @relation("CollaborationMember")
@@ -284,6 +292,8 @@ model User {
   postLikes              PostLike[]                    @relation("UserPostLikes")
   postBookmarks          PostBookmark[]                @relation("UserPostBookmarks")
   postPollVotes          PostPollVote[]                @relation("UserPostPollVotes")
+  adminActivities        AdminActivity[]               @relation("AdminActivityActor")
+  promotionsCreated      Promotion[]                   @relation("PromotionCreator")
 
   @@map("users")
 }
@@ -598,14 +608,17 @@ model Notification {
 }
 
 model Report {
-  id         String           @id @default(uuid())
-  reporterId String
-  reporter   User             @relation(fields: [reporterId], references: [id], onDelete: Cascade)
-  targetType ReportTargetType
-  targetId   String
-  reason     String
-  status     ReportStatus     @default(Open)
-  createdAt  DateTime         @default(now())
+  id             String           @id @default(uuid())
+  reporterId     String
+  reporter       User             @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType     ReportTargetType
+  targetId       String
+  reason         String
+  status         ReportStatus     @default(Open)
+  resolutionNote String?
+  resolvedById   String?
+  resolvedAt     DateTime?        @db.Timestamptz(3)
+  createdAt      DateTime         @default(now())
 
   @@map("reports")
 }
@@ -1367,4 +1380,80 @@ model PostTag {
   @@index([postId])
   @@index([tagId])
   @@map("post_tags")
+}
+
+// ==========================================
+// === ADMIN & PROMOTIONS MODELS ============
+// ==========================================
+
+enum PromotionStatus {
+  Draft
+  Active
+  Scheduled
+  Paused
+  Ended
+}
+
+enum PromotionType {
+  FeaturedCreator
+  PlatformBanner
+  CampaignBoost
+  BookingDiscount
+  SpotlightChallenge
+}
+
+model Promotion {
+  id          String          @id @default(uuid())
+  title       String
+  description String?         @db.Text
+  code        String?         @unique
+  type        PromotionType   @default(PlatformBanner)
+  status      PromotionStatus @default(Active)
+  targetScope String          @default("All Creators")
+  placement   String          @default("Explore & Feed")
+  discountPct Int?
+  impressions Int             @default(0)
+  clicks      Int             @default(0)
+  redemptions Int             @default(0)
+  startsAt    DateTime        @default(now()) @db.Timestamptz(3)
+  endsAt      DateTime?       @db.Timestamptz(3)
+  createdById String?
+  createdBy   User?           @relation("PromotionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  dailyStats  PromotionDailyStat[]
+
+  @@index([status, startsAt])
+  @@map("promotions")
+}
+
+model PromotionDailyStat {
+  id          String    @id @default(uuid())
+  promotionId String
+  promotion   Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  date        DateTime  @db.Date
+  impressions Int       @default(0)
+  clicks      Int       @default(0)
+  redemptions Int       @default(0)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([promotionId, date])
+  @@index([date])
+  @@map("promotion_daily_stats")
+}
+
+model AdminActivity {
+  id         String   @id @default(uuid())
+  adminId    String
+  admin      User     @relation("AdminActivityActor", fields: [adminId], references: [id], onDelete: Cascade)
+  action     String
+  targetType String
+  targetId   String?
+  summary    String
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@map("admin_activities")
 }

@@ -143,6 +143,18 @@ export async function POST(req: NextRequest) {
       return apiError("UNAUTHORIZED", "Invalid email or password", 401);
     }
 
+    // Track true login activity timestamp
+    try {
+      if (typeof (prisma.user as { update?: unknown })?.update === "function") {
+        await prisma.user.update({
+          where: { id: dbUser.id },
+          data: { lastActiveAt: new Date() },
+        });
+      }
+    } catch {
+      // Non-blocking activity touch
+    }
+
     const safeUser = toSafeSessionUser(dbUser);
     const destination = resolvePostLoginDestination({
       rawCallbackUrl: body?.callbackUrl,

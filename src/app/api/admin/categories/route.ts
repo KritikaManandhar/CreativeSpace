@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getCurrentUser, isAuthoritativeAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { apiSuccess, apiError, handleApiError } from "@/lib/api-response";
+import { logAdminActivity } from "@/lib/admin-server";
 import { z } from "zod";
 
 const CategoryCreateSchema = z.object({
@@ -35,6 +36,14 @@ export async function POST(req: NextRequest) {
       where: { name: name.trim() },
       create: { name: name.trim() },
       update: {},
+    });
+
+    await logAdminActivity({
+      adminId: user.id,
+      action: "CATEGORY_CREATED",
+      targetType: "Category",
+      targetId: category.id,
+      summary: `Added or verified category "${category.name}"`,
     });
 
     return apiSuccess(category, 201);
