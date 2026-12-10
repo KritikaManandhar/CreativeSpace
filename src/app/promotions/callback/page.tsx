@@ -94,7 +94,7 @@ function CallbackContent() {
               Verifying payment with Khalti...
             </h1>
             <p className="text-[13.5px] text-[#5D635F]">
-              Confirming transaction status server-side before submitting your promotion request.
+              Confirming transaction status server-side and activating your promotion.
             </p>
           </div>
         ) : error ? (
@@ -125,12 +125,12 @@ function CallbackContent() {
               <div>
                 <h1 className="font-serif text-3xl text-[#203B35]">
                   {result.completed
-                    ? "Payment Verified & Promotion Submitted"
+                    ? "Payment Verified & Promotion Active"
                     : `Payment Status: ${result.khaltiStatus || statusParam || "Pending"}`}
                 </h1>
                 <p className="mt-1.5 text-[14px] text-[#5D635F]">
                   {result.completed
-                    ? "Your Khalti payment is confirmed. Your promotion request is now queued for admin eligibility review before going live on Home & Explore."
+                    ? "Your Khalti payment is confirmed. Your promotion is now live across Home & Explore."
                     : "Your Khalti payment did not complete yet. You can retry from your Creator Dashboard."}
                 </p>
               </div>

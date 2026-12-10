@@ -201,7 +201,9 @@ export function PromoteContentModal({
                 {existingPromo.package?.name || "Boost"} ·{" "}
                 {existingPromo.endsAt
                   ? `Expires ${new Date(existingPromo.endsAt).toLocaleDateString()}`
-                  : "Awaiting admin activation"}
+                  : existingPromo.status === "Pending"
+                  ? "Pending payment verification"
+                  : "Active"}
               </p>
             </div>
           </div>
@@ -287,7 +289,7 @@ export function PromoteContentModal({
                 <Clock className="h-3.5 w-3.5 text-[#9DB5A5]" />
                 <span>
                   {selectedPackage
-                    ? `${selectedPackage.durationDays} days active upon review`
+                    ? `${selectedPackage.durationDays} days active immediately after payment`
                     : "Select a package"}
                 </span>
               </p>
@@ -295,13 +297,13 @@ export function PromoteContentModal({
 
             <div>
               <label className="block font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5D635F] mb-1">
-                Campaign Note for Reviewer (Optional)
+                Campaign Note (Optional)
               </label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Any context for Home/Explore editorial review..."
+                placeholder="Optional note for your promotion campaign..."
                 className="w-full rounded-xl border border-[#203B35]/15 bg-[#F6F3EB] px-3 py-2 text-[13px] text-[#203B35]"
               />
             </div>

@@ -2,21 +2,31 @@ import { prisma } from "@/lib/prisma";
 import {
   IdeaParticipantStatus,
   IdeaStatus,
+  InvitationStatus,
   VersionStatus,
   Visibility,
 } from "@prisma/client";
-import { MOCK_PROFILES } from "@/data/mockProfiles";
-import { storageService } from "@/lib/storage";
+import { deriveInitials, MOCK_PROFILES, formatServicePrice } from "@/data/mockProfiles";
+import { getCurrentUser } from "@/lib/auth";
+import { hydrateProjectMediaForViewer } from "@/lib/project-backend";
+import { resolveSafePublicFeedPreview } from "@/lib/activity";
+import { formatRelativeDate } from "@/lib/features/assets";
 import { consolidateIdeaRoles } from "@/lib/idea-roles";
 import { getActivePromotionsMap } from "@/lib/promotions";
-import { sanitizeExploreImageUrl } from "@/components/explore/exploreTypes";
-import type {
-  ExploreCreatorItem,
-  ExploreIdeaItem,
-  ExploreIdeaRoleItem,
-  ExploreProjectItem,
-  ExploreServiceItem,
+import { serializeService } from "@/lib/booking-backend";
+import { mapApiServiceToProfileService } from "@/lib/dashboard-mappers";
+import {
+  buildUnifiedExploreFeed,
+  sanitizeExploreImageUrl,
+  type ExploreCreatorItem,
+  type ExploreFeedItem,
+  type ExploreIdeaItem,
+  type ExploreIdeaRoleItem,
+  type ExploreProjectItem,
+  type ExploreServiceItem,
 } from "@/components/explore/exploreTypes";
+import type { ProfileDisplayProject } from "@/components/profile/ProfileProjectCard";
+import type { ProfileDisplayIdea } from "@/components/profile/ProfileIdeaCard";
 
 function calculateCompensationSummary(roles: ExploreIdeaRoleItem[]): string | null {
   const payingRoles = roles.filter(
@@ -48,16 +58,46 @@ function calculateCompensationSummary(roles: ExploreIdeaRoleItem[]): string | nu
   return null;
 }
 
-export async function getExploreInitialData(): Promise<{
+function extractToolsFromMetadata(
+  meta: Record<string, unknown> | null | undefined
+): string[] {
+  if (!meta || typeof meta !== "object") return [];
+  const toolKeys = ["software", "tools", "toolsUsed", "daw", "designTool", "medium"];
+  const collected = new Set<string>();
+  for (const key of toolKeys) {
+    const val = meta[key];
+    if (typeof val === "string" && val.trim()) {
+      val
+        .split(/,|(?:\s+&\s+)/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((s) => collected.add(s));
+    } else if (Array.isArray(val)) {
+      val
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter(Boolean)
+        .forEach((s) => collected.add(s));
+    }
+  }
+  return Array.from(collected);
+}
+
+export async function getExploreInitialData(
+  promotionPlacement: "Explore" | "Home" = "Explore"
+): Promise<{
+  viewerId: string | null;
   projects: ExploreProjectItem[];
   creators: ExploreCreatorItem[];
   services: ExploreServiceItem[];
   ideas: ExploreIdeaItem[];
+  feed: ExploreFeedItem[];
 }> {
   try {
+    const viewer = await getCurrentUser().catch(() => null);
+
     const [activeExplorePromos, dbProjects, dbUsers, dbServices, dbIdeas] = await Promise.all([
-      getActivePromotionsMap("Explore").catch(() => new Map()),
-      // 01. Projects: Public projects with creator and assets
+      getActivePromotionsMap(promotionPlacement).catch(() => new Map()),
+      // 01. Projects: Public projects with full profile card & detail modal media
       prisma.project.findMany({
         where: { visibility: Visibility.Public },
         include: {
@@ -67,38 +107,84 @@ export async function getExploreInitialData(): Promise<{
               username: true,
               displayName: true,
               avatarUrl: true,
+              bio: true,
               disciplines: true,
             },
           },
+          portfolioProjects: {
+            select: { featured: true },
+          },
+          versions: {
+            where: {
+              status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+            },
+            select: { id: true, versionNumber: true, status: true },
+            orderBy: { versionNumber: "desc" },
+          },
           assets: {
             where: {
+              OR: [
+                {
+                  version: {
+                    status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+                  },
+                },
+                { versionId: null },
+              ],
+            },
+            select: {
+              id: true,
+              versionId: true,
+              storagePath: true,
+              thumbnailPath: true,
+              mimeType: true,
+              fileName: true,
+              fileSize: true,
+              createdAt: true,
               version: {
-                status: { in: [VersionStatus.Approved, VersionStatus.Final] },
+                select: { id: true, status: true },
               },
             },
-            take: 1,
+            take: 50,
             orderBy: { createdAt: "desc" },
           },
           projectTags: {
             include: { tag: true },
           },
-          versions: {
-            orderBy: { versionNumber: "desc" },
-            take: 1,
+          collaborators: {
+            where: { status: InvitationStatus.Accepted },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatarUrl: true,
+                },
+              },
+            },
           },
           _count: {
             select: {
+              versions: true,
               likes: true,
               comments: true,
             },
           },
+          likes: viewer?.id
+            ? { where: { userId: viewer.id }, select: { id: true } }
+            : false,
         },
         orderBy: { createdAt: "desc" },
-        take: 30,
+        take: 40,
       }),
 
       // 02. Creators: Public user profiles
       prisma.user.findMany({
+        where: {
+          isSuspended: false,
+          role: { not: "ADMIN" },
+        },
         select: {
           id: true,
           username: true,
@@ -120,7 +206,7 @@ export async function getExploreInitialData(): Promise<{
         take: 30,
       }),
 
-      // 04. Services: Active atelier creator services
+      // 03. Services: Active atelier creator services
       prisma.creatorService.findMany({
         where: { isActive: true },
         include: {
@@ -134,10 +220,10 @@ export async function getExploreInitialData(): Promise<{
           },
         },
         orderBy: { createdAt: "desc" },
-        take: 30,
+        take: 40,
       }),
 
-      // 05. Ideas: Collaborative ideas open for team inquiry / recruitment
+      // 04. Ideas: Collaborative ideas open for team inquiry / recruitment
       prisma.idea.findMany({
         where: {
           status: {
@@ -159,50 +245,121 @@ export async function getExploreInitialData(): Promise<{
               disciplines: true,
             },
           },
-          roles: {
+          roles: true,
+          participants: {
+            where: { status: IdeaParticipantStatus.Active },
             include: {
-              _count: {
+              user: {
                 select: {
-                  participants: {
-                    where: { status: IdeaParticipantStatus.Active },
-                  },
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatarUrl: true,
+                  bio: true,
+                  disciplines: true,
+                },
+              },
+              role: {
+                select: {
+                  id: true,
+                  title: true,
                 },
               },
             },
-          },
-          _count: {
-            select: {
-              participants: {
-                where: { status: IdeaParticipantStatus.Active },
-              },
-            },
+            orderBy: { joinedAt: "asc" },
           },
         },
         orderBy: { createdAt: "desc" },
-        take: 30,
+        take: 40,
       }),
     ]);
 
-    // Map DB Ideas to ExploreIdeaItem
+    // Map DB Ideas to ExploreIdeaItem with ProfileDisplayIdea
     const mappedDbIdeas: ExploreIdeaItem[] = dbIdeas.map((idea) => {
-      const rawRolesList = idea.roles.map((r) => ({
-        id: r.id,
-        title: r.title,
-        skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
-        quantityNeeded: r.quantityNeeded,
-        acceptedCount: r._count?.participants ?? 0,
-        compensationType: r.compensationType,
-        compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
-        compensationCurrency: r.compensationCurrency || "NPR",
-        compensationRateType: r.compensationRateType,
+      const roleParticipantsMap = new Map<string, typeof idea.participants>();
+      for (const p of idea.participants) {
+        const list = roleParticipantsMap.get(p.roleId) || [];
+        list.push(p);
+        roleParticipantsMap.set(p.roleId, list);
+      }
+
+      const rawRolesList = idea.roles.map((r) => {
+        const assigned = roleParticipantsMap.get(r.id) || [];
+        const acceptedCount = assigned.length;
+        return {
+          id: r.id,
+          title: r.title,
+          description: r.description,
+          responsibilities: r.responsibilities,
+          skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+          quantityNeeded: r.quantityNeeded,
+          compensationType: r.compensationType as "Fixed" | "Negotiable" | "Unpaid",
+          compensationAmount: r.compensationAmount ? Number(r.compensationAmount) : null,
+          compensationCurrency: r.compensationCurrency || "NPR",
+          compensationRateType: r.compensationRateType as "PerPerson" | "Total",
+          acceptedCount,
+          isOpen: acceptedCount < r.quantityNeeded,
+        };
+      });
+
+      const rolesList = consolidateIdeaRoles(rawRolesList);
+      const compSummary = calculateCompensationSummary(rolesList);
+      const openRolesCount = rolesList.filter((r) => r.isOpen !== false).length;
+      const allSkills = Array.from(new Set(rolesList.flatMap((r) => r.skills || [])));
+
+      const ownerDisciplines = Array.isArray(idea.owner.disciplines)
+        ? (idea.owner.disciplines as string[])
+        : [];
+
+      const mappedParticipants = idea.participants.map((p) => ({
+        id: p.id,
+        roleId: p.roleId,
+        roleTitle: p.role?.title || "Collaborator",
+        user: {
+          id: p.user.id,
+          username: p.user.username,
+          displayName: p.user.displayName,
+          avatarUrl: p.user.avatarUrl,
+          bio: p.user.bio,
+          disciplines: Array.isArray(p.user.disciplines)
+            ? (p.user.disciplines as string[])
+            : [],
+        },
+        joinedAt: p.joinedAt.toISOString(),
       }));
 
-      const rolesList: ExploreIdeaRoleItem[] = consolidateIdeaRoles(rawRolesList);
-      const compSummary = calculateCompensationSummary(rolesList);
-      const openRolesCount = rolesList.filter(
-        (r) => (r.acceptedCount ?? 0) < r.quantityNeeded
-      ).length;
-      const allSkills = Array.from(new Set(rolesList.flatMap((r) => r.skills || [])));
+      const completedAt =
+        idea.status === IdeaStatus.Completed ? idea.updatedAt.toISOString() : null;
+
+      const profileCardData: ProfileDisplayIdea = {
+        id: idea.id,
+        title: idea.title,
+        description: idea.description,
+        category: idea.category,
+        status: idea.status as ProfileDisplayIdea["status"],
+        objectives: idea.objectives,
+        guidelines: idea.guidelines,
+        coverImage: idea.coverImage,
+        supportingMedia: Array.isArray(idea.supportingMedia)
+          ? (idea.supportingMedia as string[])
+          : [],
+        roles: rolesList,
+        owner: {
+          id: idea.owner.id,
+          username: idea.owner.username,
+          displayName: idea.owner.displayName || idea.owner.username,
+          avatarUrl: idea.owner.avatarUrl,
+          bio: idea.owner.bio,
+          disciplines: ownerDisciplines,
+        },
+        compensationSummary: compSummary,
+        activeParticipantsCount: idea.participants.length,
+        participants: mappedParticipants,
+        completedAt,
+        creativeOutcome: idea.objectives || null,
+        updatedAt: idea.updatedAt.toISOString(),
+        createdAt: idea.createdAt.toISOString(),
+      };
 
       return {
         id: idea.id,
@@ -223,12 +380,11 @@ export async function getExploreInitialData(): Promise<{
           displayName: idea.owner.displayName || idea.owner.username,
           avatarUrl: idea.owner.avatarUrl,
           bio: idea.owner.bio,
-          disciplines: Array.isArray(idea.owner.disciplines)
-            ? (idea.owner.disciplines as string[])
-            : [],
+          disciplines: ownerDisciplines,
         },
         createdAt: idea.createdAt.toISOString(),
         updatedAt: idea.updatedAt.toISOString(),
+        profileCardData,
       };
     });
 
@@ -260,69 +416,172 @@ export async function getExploreInitialData(): Promise<{
       };
     });
 
-    // Map DB Projects to ExploreProjectItem
-    const mappedDbProjects: ExploreProjectItem[] = await Promise.all(dbProjects.map(async (p) => {
-      const latestVer = p.versions[0];
-      const versionTag = latestVer
-        ? `v${latestVer.versionNumber} · ${latestVer.status}`
-        : p.status === "Completed"
-        ? "Published"
-        : p.status;
+    // Map DB Projects to ExploreProjectItem with ProfileDisplayProject
+    const publishedDbProjects = dbProjects.filter((p) => {
+      const rawMeta = (p.metadata || null) as Record<string, unknown> | null;
+      return (
+        rawMeta?.publicationStatus !== "Draft" &&
+        rawMeta?.isPublished !== false
+      );
+    });
 
-      const firstAsset = p.assets[0];
-      let coverUrl = sanitizeExploreImageUrl(firstAsset?.thumbnailPath);
-      if (!coverUrl && firstAsset?.storagePath && firstAsset.mimeType?.startsWith("image/")) {
-        coverUrl = sanitizeExploreImageUrl(
-          await storageService.tryGetSignedDownloadUrl(firstAsset.storagePath, 3600)
-        );
-      }
+    const mappedDbProjects: ExploreProjectItem[] = await Promise.all(
+      publishedDbProjects.map(async (p) => {
+        const hydrated = await hydrateProjectMediaForViewer(p, { isMember: false });
+        const meta = (hydrated.metadata || null) as Record<string, any> | null;
+        const latestVer = hydrated.versions?.[0] || null;
+        const versionTag =
+          typeof meta?.versionTag === "string" && meta.versionTag.trim()
+            ? meta.versionTag.trim()
+            : latestVer
+            ? `v${latestVer.versionNumber} · ${latestVer.status}`
+            : hydrated.status === "Completed"
+            ? "Published"
+            : hydrated.status;
 
-      let creatorDisciplines: string[] = [];
-      if (Array.isArray(p.creator.disciplines)) {
-        creatorDisciplines = p.creator.disciplines as string[];
-      }
+        const coverUrl =
+          (typeof hydrated.coverUrl === "string" && hydrated.coverUrl.trim()
+            ? hydrated.coverUrl.trim()
+            : null) ||
+          (typeof meta?.coverUrl === "string" && meta.coverUrl.trim()
+            ? meta.coverUrl.trim()
+            : null) ||
+          resolveSafePublicFeedPreview(hydrated);
 
-      return {
-        id: p.id,
-        title: p.title,
-        description: p.description,
-        discipline: p.category,
-        coverUrl,
-        coverAlt: p.title,
-        tags: p.projectTags.map((pt) => pt.tag.name),
-        likesCount: p._count.likes,
-        commentsCount: p._count.comments,
-        versionTag,
-        isFeatured: p._count.likes > 5,
-        creator: {
+        const creatorDisciplines = Array.isArray(p.creator.disciplines)
+          ? (p.creator.disciplines as string[])
+          : [];
+
+        const creatorSummary = {
           id: p.creator.id,
           username: p.creator.username,
           displayName: p.creator.displayName || p.creator.username,
           avatarUrl: p.creator.avatarUrl,
+          bio: p.creator.bio,
           disciplines: creatorDisciplines,
-        },
-        createdAt: p.createdAt.toISOString(),
+        };
+
+        const toolsList =
+          Array.isArray(meta?.tools) && meta.tools.length > 0
+            ? meta.tools.filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)
+            : extractToolsFromMetadata(meta);
+
+        const isLikedByViewer =
+          Array.isArray(hydrated.likes) && hydrated.likes.length > 0;
+
+        const profileCardData: ProfileDisplayProject = {
+          id: hydrated.id,
+          title: hydrated.title,
+          description: hydrated.description || "",
+          discipline: hydrated.category,
+          status: hydrated.status as ProfileDisplayProject["status"],
+          versionTag,
+          featured: hydrated.portfolioProjects.some((pp: any) => pp.featured),
+          coverUrl,
+          coverAlt:
+            (typeof meta?.coverAlt === "string" && meta.coverAlt.trim()) ||
+            hydrated.title,
+          tags: hydrated.projectTags.map((pt: any) => pt.tag.name),
+          tools: toolsList,
+          updatedAt:
+            formatRelativeDate(hydrated.updatedAt) ||
+            formatRelativeDate(hydrated.createdAt),
+          createdAt: hydrated.createdAt.toISOString(),
+          metadata: meta,
+          galleryAssets: Array.isArray(meta?.galleryAssets) ? meta.galleryAssets : [],
+          externalUrl:
+            typeof meta?.externalUrl === "string"
+              ? meta.externalUrl
+              : typeof meta?.deployedUrl === "string"
+              ? meta.deployedUrl
+              : undefined,
+          externalUrlLabel:
+            typeof meta?.externalUrlLabel === "string"
+              ? meta.externalUrlLabel
+              : undefined,
+          youtubeUrl:
+            typeof meta?.youtubeUrl === "string" ? meta.youtubeUrl : undefined,
+          soundCloudUrl:
+            typeof meta?.soundCloudUrl === "string" ? meta.soundCloudUrl : undefined,
+          deployedUrl:
+            typeof meta?.deployedUrl === "string"
+              ? meta.deployedUrl
+              : typeof meta?.externalUrl === "string"
+              ? meta.externalUrl
+              : undefined,
+          isPublished: true,
+          likeCount: hydrated._count.likes,
+          commentCount: hydrated._count.comments,
+          hasLiked: isLikedByViewer,
+          collaborators: hydrated.collaborators
+            .filter((c: any) => c.role !== "Owner")
+            .map((c: any) => ({
+              name: c.user.displayName,
+              username: c.user.username,
+              initials: deriveInitials(c.user.displayName),
+              tone: "#203B35",
+              accent: "#9DB5A5",
+              role: c.role === "ClientReviewer" ? "Client Reviewer" : c.role,
+              avatarUrl: c.user.avatarUrl,
+            })),
+          versions: latestVer
+            ? [
+                {
+                  id: latestVer.id,
+                  version: `v${latestVer.versionNumber}`,
+                  label: latestVer.status,
+                  date: formatRelativeDate(hydrated.updatedAt),
+                  status: latestVer.status,
+                  note: "",
+                },
+              ]
+            : [],
+          creator: creatorSummary,
+        };
+
+        return {
+          id: hydrated.id,
+          title: hydrated.title,
+          description: hydrated.description,
+          discipline: hydrated.category,
+          coverUrl: sanitizeExploreImageUrl(coverUrl) || coverUrl,
+          coverAlt: profileCardData.coverAlt,
+          tags: profileCardData.tags,
+          likesCount: hydrated._count.likes,
+          commentsCount: hydrated._count.comments,
+          versionTag,
+          isFeatured: profileCardData.featured || hydrated._count.likes > 5,
+          creator: creatorSummary,
+          createdAt: hydrated.createdAt.toISOString(),
+          profileCardData,
+        };
+      })
+    );
+
+    // Map DB Services to ExploreServiceItem with ProfileServiceItem
+    const mappedDbServices: ExploreServiceItem[] = dbServices.map((s) => {
+      const profileCardData = mapApiServiceToProfileService(serializeService(s));
+      return {
+        id: s.id,
+        title: profileCardData.title,
+        shortDescription: profileCardData.shortDescription,
+        category: profileCardData.category,
+        coverUrl: sanitizeExploreImageUrl(profileCardData.coverUrl),
+        coverAlt: profileCardData.coverAlt,
+        priceDisplay: formatServicePrice(profileCardData),
+        pricingModel: profileCardData.pricingModel,
+        estimatedDuration: profileCardData.estimatedDuration,
+        availabilityStatus: profileCardData.availabilityStatus,
+        creatorId: s.creator.id,
+        creatorUsername: s.creator.username,
+        creatorDisplayName: s.creator.displayName || s.creator.username,
+        creatorAvatarUrl: s.creator.avatarUrl,
+        createdAt: s.createdAt.toISOString(),
+        profileCardData,
       };
-    }));
+    });
 
-    // Map DB Services to ExploreServiceItem
-    const mappedDbServices: ExploreServiceItem[] = dbServices.map((s) => ({
-      id: s.id,
-      title: s.title,
-      shortDescription: s.description,
-      category: "Creative Services",
-      coverUrl: null,
-      priceDisplay: `${s.currency} ${(Number(s.priceInMinorUnits) / 100).toLocaleString()}`,
-      pricingModel: "Starting At",
-      estimatedDuration: `${s.durationMinutes} mins`,
-      availabilityStatus: "Available",
-      creatorId: s.creator.id,
-      creatorUsername: s.creator.username,
-      creatorDisplayName: s.creator.displayName || s.creator.username,
-      creatorAvatarUrl: s.creator.avatarUrl,
-    }));
-
-    // Curated mock fallbacks for development/fresh environments
+    // Curated mock creator fallbacks for fresh environments
     const mockCreators: ExploreCreatorItem[] = Object.values(MOCK_PROFILES).map((p) => ({
       id: p.id,
       username: p.username,
@@ -338,20 +597,13 @@ export async function getExploreInitialData(): Promise<{
       location: p.location,
     }));
 
-    const mockProjects: ExploreProjectItem[] = [];
-
-    const mockServices: ExploreServiceItem[] = [];
-
-    // Combine creators without duplicating usernames
     const existingUsernames = new Set(mappedDbCreators.map((c) => c.username.toLowerCase()));
     const additionalMockCreators = mockCreators.filter(
       (mc) => !existingUsernames.has(mc.username.toLowerCase())
     );
     const finalCreators = [...mappedDbCreators, ...additionalMockCreators];
 
-    const enrichedProjects = (
-      mappedDbProjects.length > 0 ? [...mappedDbProjects, ...mockProjects] : mockProjects
-    )
+    const enrichedProjects = mappedDbProjects
       .map((project) => {
         const promo = activeExplorePromos.get(`Project:${project.id}`);
         return promo
@@ -366,9 +618,7 @@ export async function getExploreInitialData(): Promise<{
       })
       .sort((a, b) => (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0));
 
-    const enrichedServices = (
-      mappedDbServices.length > 0 ? [...mappedDbServices, ...mockServices] : mockServices
-    )
+    const enrichedServices = mappedDbServices
       .map((service) => {
         const promo = activeExplorePromos.get(`Service:${service.id}`);
         return promo
@@ -398,19 +648,29 @@ export async function getExploreInitialData(): Promise<{
       })
       .sort((a, b) => (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0));
 
+    const feed = buildUnifiedExploreFeed(
+      enrichedProjects,
+      enrichedIdeas,
+      enrichedServices
+    );
+
     return {
+      viewerId: viewer?.id || null,
       projects: enrichedProjects,
       creators: finalCreators,
       services: enrichedServices,
       ideas: enrichedIdeas,
+      feed,
     };
   } catch (err) {
     console.error("Failed to fetch initial explore data from database:", err);
     return {
+      viewerId: null,
       projects: [],
       creators: [],
       services: [],
       ideas: [],
+      feed: [],
     };
   }
 }

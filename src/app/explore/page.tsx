@@ -34,6 +34,7 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         initialCreators={data.creators}
         initialServices={data.services}
         initialIdeas={data.ideas}
+        currentUserId={data.viewerId}
         initialSearchQuery={resolvedSearchParams?.q}
       />
     </Suspense>

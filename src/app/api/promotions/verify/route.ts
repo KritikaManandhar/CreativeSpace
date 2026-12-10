@@ -78,12 +78,24 @@ export async function POST(req: NextRequest) {
     let updatedPromotion = payment.promotion;
     if (
       nextPaymentStatus === PromotionPaymentStatus.Completed &&
-      payment.promotion.status === PromotionStatus.Draft
+      (payment.promotion.status === PromotionStatus.Draft ||
+        payment.promotion.status === PromotionStatus.Pending)
     ) {
+      const now = new Date();
+      const durationDays =
+        payment.promotion.durationDays ||
+        payment.promotion.package?.durationDays ||
+        7;
+      const endsAt = new Date(
+        now.getTime() + durationDays * 24 * 60 * 60 * 1000
+      );
+
       updatedPromotion = await prisma.promotion.update({
         where: { id: payment.promotionId },
         data: {
-          status: PromotionStatus.Pending,
+          status: PromotionStatus.Active,
+          startsAt: now,
+          endsAt,
           eligibilityChecked: true,
         },
         include: { package: true },

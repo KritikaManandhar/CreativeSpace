@@ -1,24 +1,31 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { MotionConfig } from "framer-motion";
 import { AuthenticatedNavbar } from "@/components/navigation/AuthenticatedNavbar";
 import { LandingFooter } from "@/components/landing/LandingFooter";
+import { ProjectDetailModal } from "@/components/profile/ProjectDetailModal";
+import { ProfileIdeaDetailModal } from "@/components/profile/ProfileIdeaDetailModal";
+import { ServiceDetailModal } from "@/components/profile/ServiceDetailModal";
+import type { ProfileDisplayProject } from "@/components/profile/ProfileProjectCard";
+import type { ProfileDisplayIdea } from "@/components/profile/ProfileIdeaCard";
+import type { ProfileServiceItem } from "@/data/mockProfiles";
 import { ExploreHeader } from "./ExploreHeader";
 import { ExploreFilters } from "./ExploreFilters";
 import {
   CreatorsDiscoverySection,
-  IdeasDiscoverySection,
-  ProjectsDiscoverySection,
-  ServicesDiscoverySection,
+  CreatorsSearchRail,
+  ExploreUnifiedFeed,
 } from "./ExploreSections";
-import type {
-  ExploreContentType,
-  ExploreCreatorItem,
-  ExploreDiscipline,
-  ExploreIdeaItem,
-  ExploreProjectItem,
-  ExploreServiceItem,
+import {
+  buildUnifiedExploreFeed,
+  type ExploreContentType,
+  type ExploreCreatorItem,
+  type ExploreDiscipline,
+  type ExploreIdeaItem,
+  type ExploreProjectItem,
+  type ExploreServiceItem,
 } from "./exploreTypes";
 
 export interface ExploreClientProps {
@@ -26,6 +33,7 @@ export interface ExploreClientProps {
   initialCreators?: ExploreCreatorItem[];
   initialServices?: ExploreServiceItem[];
   initialIdeas?: ExploreIdeaItem[];
+  currentUserId?: string | null;
   initialSearchQuery?: string;
 }
 
@@ -34,11 +42,25 @@ export function ExploreClient({
   initialCreators = [],
   initialServices = [],
   initialIdeas = [],
+  currentUserId = null,
   initialSearchQuery = "",
 }: ExploreClientProps) {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [activeTab, setActiveTab] = useState<ExploreContentType>("all");
   const [activeDiscipline, setActiveDiscipline] = useState<ExploreDiscipline>("All");
+
+  // Profile-compatible interactive detail modals
+  const [selectedProject, setSelectedProject] = useState<ProfileDisplayProject | null>(
+    null
+  );
+  const [selectedIdea, setSelectedIdea] = useState<ProfileDisplayIdea | null>(null);
+  const [selectedServiceState, setSelectedServiceState] = useState<{
+    service: ProfileServiceItem;
+    providerName: string;
+    providerUsername: string;
+    mode: "details" | "booking";
+  } | null>(null);
 
   useEffect(() => {
     if (initialSearchQuery !== undefined) {
@@ -48,17 +70,15 @@ export function ExploreClient({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // In-memory filtration for connected creators
+  // Filter creators
   const filteredCreators = useMemo(() => {
     return initialCreators.filter((creator) => {
-      // Discipline filter
       if (activeDiscipline !== "All") {
         const matchesDisc = creator.disciplines.some(
           (d) => d.toLowerCase() === activeDiscipline.toLowerCase()
         );
         if (!matchesDisc) return false;
       }
-      // Query filter
       if (normalizedQuery) {
         const matchesName = creator.displayName
           .toLowerCase()
@@ -71,24 +91,21 @@ export function ExploreClient({
         const matchesDiscipline = creator.disciplines.some((d) =>
           d.toLowerCase().includes(normalizedQuery)
         );
-
         return matchesName || matchesUsername || matchesBio || matchesDiscipline;
       }
       return true;
     });
   }, [initialCreators, activeDiscipline, normalizedQuery]);
 
-  // In-memory filtration for connected projects
+  // Filter projects
   const filteredProjects = useMemo(() => {
     return initialProjects.filter((project) => {
-      // Discipline filter
       if (
         activeDiscipline !== "All" &&
         project.discipline.toLowerCase() !== activeDiscipline.toLowerCase()
       ) {
         return false;
       }
-      // Query filter
       if (normalizedQuery) {
         const matchesTitle = project.title.toLowerCase().includes(normalizedQuery);
         const matchesDesc =
@@ -114,17 +131,16 @@ export function ExploreClient({
     });
   }, [initialProjects, activeDiscipline, normalizedQuery]);
 
-  // In-memory filtration for connected services
+  // Filter services
   const filteredServices = useMemo(() => {
     return initialServices.filter((service) => {
-      // Discipline filter
-      if (
-        activeDiscipline !== "All" &&
-        service.category.toLowerCase() !== activeDiscipline.toLowerCase()
-      ) {
-        return false;
+      if (activeDiscipline !== "All") {
+        const discLower = activeDiscipline.toLowerCase();
+        const catLower = service.category.toLowerCase();
+        if (!catLower.includes(discLower) && !discLower.includes(catLower)) {
+          return false;
+        }
       }
-      // Query filter
       if (normalizedQuery) {
         const matchesTitle = service.title.toLowerCase().includes(normalizedQuery);
         const matchesDesc = service.shortDescription
@@ -143,10 +159,9 @@ export function ExploreClient({
     });
   }, [initialServices, activeDiscipline, normalizedQuery]);
 
-  // In-memory filtration for connected ideas
+  // Filter ideas
   const filteredIdeas = useMemo(() => {
     return initialIdeas.filter((idea) => {
-      // Discipline filter
       if (activeDiscipline !== "All") {
         const discLower = activeDiscipline.toLowerCase();
         const matchesCategory =
@@ -161,7 +176,6 @@ export function ExploreClient({
 
         if (!matchesCategory && !matchesTags && !matchesRoles) return false;
       }
-      // Query filter
       if (normalizedQuery) {
         const matchesTitle = idea.title.toLowerCase().includes(normalizedQuery);
         const matchesDesc = idea.description.toLowerCase().includes(normalizedQuery);
@@ -191,6 +205,36 @@ export function ExploreClient({
     });
   }, [initialIdeas, activeDiscipline, normalizedQuery]);
 
+  // Unified mixed feed with promoted items ranked globally at the top
+  const visibleFeedItems = useMemo(() => {
+    if (activeTab === "projects") {
+      return buildUnifiedExploreFeed(filteredProjects, [], []);
+    }
+    if (activeTab === "ideas") {
+      return buildUnifiedExploreFeed([], filteredIdeas, []);
+    }
+    if (activeTab === "services") {
+      return buildUnifiedExploreFeed([], [], filteredServices);
+    }
+    if (activeTab === "all") {
+      return buildUnifiedExploreFeed(
+        filteredProjects,
+        filteredIdeas,
+        filteredServices
+      );
+    }
+    return [];
+  }, [activeTab, filteredProjects, filteredIdeas, filteredServices]);
+
+  const relatedProjectsForSelected = useMemo(() => {
+    if (!selectedProject) return [];
+    const ownerUsername = selectedProject.creator?.username;
+    if (!ownerUsername) return [selectedProject];
+    return initialProjects
+      .filter((p) => p.creator.username === ownerUsername)
+      .map((p) => p.profileCardData);
+  }, [selectedProject, initialProjects]);
+
   const hasFiltersApplied =
     Boolean(normalizedQuery) ||
     activeDiscipline !== "All" ||
@@ -202,6 +246,15 @@ export function ExploreClient({
     setActiveTab("all");
   };
 
+  const handleTrackPromoClick = (promotionId?: string) => {
+    if (!promotionId) return;
+    fetch(`/api/promotions/${encodeURIComponent(promotionId)}/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metric: "click" }),
+    }).catch(() => {});
+  };
+
   const counts = {
     creators: filteredCreators.length,
     projects: filteredProjects.length,
@@ -209,10 +262,12 @@ export function ExploreClient({
     ideas: filteredIdeas.length,
   };
 
+  const totalDisplayedCount = visibleFeedItems.length;
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen w-full bg-[#F6F3EB] text-[#282B2A] selection:bg-[#203B35] selection:text-[#F6F3EB] overflow-x-clip flex flex-col">
-        {/* Consistent Authenticated Navigation with Compact Global Search */}
+        {/* Global Navigation */}
         <AuthenticatedNavbar
           activeNav="explore"
           searchQuery={searchQuery}
@@ -220,17 +275,10 @@ export function ExploreClient({
           onSearchSubmit={setSearchQuery}
         />
 
-        {/* Welcoming Editorial Discovery Header */}
-        <ExploreHeader
-          searchQuery={searchQuery}
-          onClearSearch={() => setSearchQuery("")}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-        />
+        {/* Compact Sticky Filter Header */}
+        <div className="sticky top-[74px] z-30 w-full border-b border-[#203B35]/10 bg-[#F6F3EB]/95 backdrop-blur-md">
+          <ExploreHeader totalResultsCount={totalDisplayedCount} />
 
-        {/* Main Content Area */}
-        <main className="flex-1 w-full mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12 pb-20 sm:pb-28">
-          {/* Category & Discipline Filter Bar */}
           <ExploreFilters
             activeTab={activeTab}
             onTabChange={setActiveTab}
@@ -240,46 +288,79 @@ export function ExploreClient({
             onResetFilters={handleResetFilters}
             counts={counts}
           />
+        </div>
 
-          {/* Section 01: Creators */}
-          {(activeTab === "all" || activeTab === "creators") && (
-            <CreatorsDiscoverySection
-              creators={filteredCreators}
+        {/* Main Discovery Feed */}
+        <main className="flex-1 w-full mx-auto max-w-[1320px] px-4 sm:px-8 lg:px-12 pt-5 pb-20 sm:pb-28">
+          <>
+            {/* Instagram-style matching creators rail when searching */}
+            {activeTab === "all" && Boolean(normalizedQuery) && (
+              <CreatorsSearchRail creators={filteredCreators} />
+            )}
+
+            {/* Unified Mixed Feed (Projects, Ideas, Services) — Promoted First */}
+            <ExploreUnifiedFeed
+              items={visibleFeedItems}
+              currentUserId={currentUserId}
               hasFiltersApplied={hasFiltersApplied}
               onResetFilters={handleResetFilters}
+              onTrackPromoClick={handleTrackPromoClick}
+              onSelectProject={(project) => setSelectedProject(project)}
+              onSelectIdea={(idea) => setSelectedIdea(idea)}
+              onSelectService={(service, providerName, providerUsername, mode = "details") =>
+                setSelectedServiceState({
+                  service,
+                  providerName,
+                  providerUsername,
+                  mode,
+                })
+              }
             />
-          )}
-
-          {/* Section 02: Projects & Artwork */}
-          {(activeTab === "all" || activeTab === "projects") && (
-            <ProjectsDiscoverySection
-              projects={filteredProjects}
-              hasFiltersApplied={hasFiltersApplied}
-              onResetFilters={handleResetFilters}
-            />
-          )}
-
-          {/* Section 03: Atelier Services */}
-          {(activeTab === "all" || activeTab === "services") && (
-            <ServicesDiscoverySection
-              services={filteredServices}
-              hasFiltersApplied={hasFiltersApplied}
-              onResetFilters={handleResetFilters}
-            />
-          )}
-
-          {/* Section 04: Collaborative Ideas */}
-          {(activeTab === "all" || activeTab === "ideas") && (
-            <IdeasDiscoverySection
-              ideas={filteredIdeas}
-              hasFiltersApplied={hasFiltersApplied}
-              onResetFilters={handleResetFilters}
-            />
-          )}
+          </>
         </main>
 
-        {/* Footer */}
         <LandingFooter />
+
+        {/* Profile-compatible Detail Modals */}
+        <ProjectDetailModal
+          project={selectedProject}
+          relatedProjects={relatedProjectsForSelected}
+          creatorFallback={
+            selectedProject?.creator
+              ? {
+                  id: selectedProject.creator.id,
+                  username: selectedProject.creator.username,
+                  displayName: selectedProject.creator.displayName,
+                  avatarUrl: selectedProject.creator.avatarUrl,
+                  bio: selectedProject.creator.bio,
+                  disciplines: selectedProject.creator.disciplines,
+                }
+              : undefined
+          }
+          perspective="visitor"
+          onSelectRelatedProject={(nextProject) => setSelectedProject(nextProject)}
+          onClose={() => setSelectedProject(null)}
+        />
+
+        <ProfileIdeaDetailModal
+          idea={selectedIdea}
+          currentUserId={currentUserId}
+          perspective="visitor"
+          onClose={() => setSelectedIdea(null)}
+          onApplicationSuccess={() => {
+            setSelectedIdea(null);
+            router.refresh();
+          }}
+        />
+
+        <ServiceDetailModal
+          service={selectedServiceState?.service ?? null}
+          providerName={selectedServiceState?.providerName ?? ""}
+          providerUsername={selectedServiceState?.providerUsername ?? ""}
+          perspective="visitor"
+          initialMode={selectedServiceState?.mode ?? "details"}
+          onClose={() => setSelectedServiceState(null)}
+        />
       </div>
     </MotionConfig>
   );

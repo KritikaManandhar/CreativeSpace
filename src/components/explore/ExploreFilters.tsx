@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Briefcase, Compass, Layers, Lightbulb, RotateCcw, Users } from "lucide-react";
+import { Briefcase, Compass, Layers, Lightbulb, RotateCcw } from "lucide-react";
 import {
   EXPLORE_CONTENT_TABS,
   EXPLORE_DISCIPLINES,
@@ -26,8 +26,6 @@ interface ExploreFiltersProps {
 
 function getTabIcon(tabId: ExploreContentType) {
   switch (tabId) {
-    case "creators":
-      return <Users className="h-3.5 w-3.5" />;
     case "projects":
       return <Layers className="h-3.5 w-3.5" />;
     case "services":
@@ -49,28 +47,24 @@ export function ExploreFilters({
   counts,
 }: ExploreFiltersProps) {
   return (
-    <div className="w-full space-y-6 pt-8 pb-4">
-      {/* Category / Content Type Navigation Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#203B35]/12 pb-5">
+    <div className="mx-auto max-w-[1320px] px-4 sm:px-8 lg:px-12 pb-3 space-y-2.5">
+      {/* Horizontal Scrollable Content Type Tabs */}
+      <div className="flex items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label="Filter explore directory by content type"
-          className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1"
+          aria-label="Filter explore feed by content type"
+          className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar"
         >
           {EXPLORE_CONTENT_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             let countLabel: number | null = null;
             if (counts) {
-              if (tab.id === "creators") countLabel = counts.creators;
               if (tab.id === "projects") countLabel = counts.projects;
               if (tab.id === "services") countLabel = counts.services;
               if (tab.id === "ideas") countLabel = counts.ideas;
-              if (tab.id === "all")
-                countLabel =
-                  counts.creators +
-                  counts.projects +
-                  counts.services +
-                  counts.ideas;
+              if (tab.id === "all") {
+                countLabel = counts.projects + counts.ideas + counts.services;
+              }
             }
 
             return (
@@ -80,9 +74,9 @@ export function ExploreFilters({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onTabChange(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
                   isActive
-                    ? "bg-[#203B35] text-[#F6F3EB] shadow-sm"
+                    ? "bg-[#203B35] text-[#F6F3EB] shadow-xs"
                     : "border border-[#203B35]/15 bg-[#FAF8F3] text-[#282B2A]/80 hover:border-[#203B35]/30 hover:text-[#203B35]"
                 }`}
               >
@@ -90,7 +84,7 @@ export function ExploreFilters({
                 <span>{tab.label}</span>
                 {countLabel !== null && (
                   <span
-                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10.5px] tabular-nums ${
+                    className={`rounded-full px-1.5 font-mono text-[10px] tabular-nums ${
                       isActive
                         ? "bg-[#F6F3EB]/20 text-[#F6F3EB]"
                         : "bg-[#EFECE2] text-[#203B35]"
@@ -104,53 +98,43 @@ export function ExploreFilters({
           })}
         </div>
 
-        {/* Reset Filters Shortcut */}
         {hasActiveFilters && (
           <button
             type="button"
             onClick={onResetFilters}
-            className="inline-flex w-fit items-center gap-1.5 text-[12px] font-medium text-[#5D635F] hover:text-[#203B35] transition-colors"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-2.5 py-1 text-[11.5px] font-medium text-[#5D635F] hover:text-[#203B35] hover:border-[#203B35]/30 transition-colors"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset filters</span>
+            <RotateCcw className="h-3 w-3" />
+            <span className="hidden sm:inline">Reset</span>
           </button>
         )}
       </div>
 
-      {/* Discipline Filter Strip */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-[#5D635F]">
-          <span>Filter by Discipline</span>
-          <span className="font-mono text-[#92958F]">
-            {activeDiscipline === "All" ? "All Disciplines" : activeDiscipline}
-          </span>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Filter by creative discipline"
-          className="flex items-center gap-2 overflow-x-auto pb-2 -mx-1 px-1"
-        >
-          {EXPLORE_DISCIPLINES.map((discipline) => {
-            const isActive = activeDiscipline === discipline;
-            return (
-              <button
-                key={discipline}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => onDisciplineChange(discipline)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12.5px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
-                  isActive
-                    ? "bg-[#203B35] text-[#F6F3EB] font-medium shadow-sm"
-                    : "border border-[#203B35]/12 bg-[#FAF8F3] text-[#282B2A]/75 hover:border-[#203B35]/30 hover:text-[#203B35]"
-                }`}
-              >
-                {discipline}
-              </button>
-            );
-          })}
-        </div>
+      {/* Horizontal Scrollable Discipline Chips */}
+      <div
+        role="tablist"
+        aria-label="Filter by creative discipline"
+        className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"
+      >
+        {EXPLORE_DISCIPLINES.map((discipline) => {
+          const isActive = activeDiscipline === discipline;
+          return (
+            <button
+              key={discipline}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => onDisciplineChange(discipline)}
+              className={`shrink-0 rounded-full px-3 py-1 text-[11.5px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 ${
+                isActive
+                  ? "bg-[#203B35]/12 border border-[#203B35]/35 text-[#203B35] font-semibold"
+                  : "border border-[#203B35]/10 bg-[#FAF8F3]/80 text-[#5D635F] hover:border-[#203B35]/25 hover:text-[#203B35]"
+              }`}
+            >
+              {discipline}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

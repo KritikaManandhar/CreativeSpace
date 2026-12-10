@@ -185,6 +185,28 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
     refreshDashboard();
   }, [refreshDashboard]);
 
+  useEffect(() => {
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (
+      tabParam === "projects" ||
+      tabParam === "services" ||
+      tabParam === "bookings" ||
+      tabParam === "ideas" ||
+      tabParam === "activity"
+    ) {
+      setActiveTab(tabParam);
+      if (tabParam === "activity" && isAuthenticated) {
+        fetch("/api/dashboard", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "mark_activity_read" }),
+        }).catch(() => {});
+        setActivity((prev) => prev.map((a) => ({ ...a, unread: false })));
+        window.dispatchEvent(new Event("creativespace:activity-read"));
+      }
+    }
+  }, [isAuthenticated]);
+
   // Subscribe to cross-component project updates when offline/unauthenticated
   useEffect(() => {
     if (isAuthenticated) return;
@@ -1220,6 +1242,7 @@ export function DashboardClient({ currentUser }: DashboardClientProps) {
         body: JSON.stringify({ action: "mark_activity_read" }),
       }).catch(() => {});
       setActivity((prev) => prev.map((a) => ({ ...a, unread: false })));
+      window.dispatchEvent(new Event("creativespace:activity-read"));
     }
   };
 

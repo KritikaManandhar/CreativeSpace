@@ -37,7 +37,13 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
       where: { id },
       include: {
         promotion: {
-          select: { id: true, title: true, status: true },
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            durationDays: true,
+            package: { select: { durationDays: true } },
+          },
         },
       },
     });
@@ -75,14 +81,29 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
       },
     });
 
-    // If the promotion was still waiting in Draft after initiation and Khalti confirms Completed, move to Pending review
+    // Activate immediately once Khalti confirms payment completion
     if (
       verifiedStatus === PromotionPaymentStatus.Completed &&
-      payment.promotion?.status === PromotionStatus.Draft
+      (payment.promotion?.status === PromotionStatus.Draft ||
+        payment.promotion?.status === PromotionStatus.Pending)
     ) {
+      const now = new Date();
+      const durationDays =
+        payment.promotion.durationDays ||
+        payment.promotion.package?.durationDays ||
+        7;
+      const endsAt = new Date(
+        now.getTime() + durationDays * 24 * 60 * 60 * 1000
+      );
+
       await prisma.promotion.update({
         where: { id: payment.promotionId },
-        data: { status: PromotionStatus.Pending },
+        data: {
+          status: PromotionStatus.Active,
+          startsAt: now,
+          endsAt,
+          eligibilityChecked: true,
+        },
       });
     }
 

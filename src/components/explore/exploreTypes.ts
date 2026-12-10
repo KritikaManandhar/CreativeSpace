@@ -1,9 +1,15 @@
+import type { ProfileDisplayProject } from "@/components/profile/ProfileProjectCard";
+import type { ProfileDisplayIdea } from "@/components/profile/ProfileIdeaCard";
+import type {
+  ProfileServiceItem,
+  ServiceAvailabilityStatus,
+} from "@/data/mockProfiles";
+
 export type ExploreContentType =
   | "all"
-  | "creators"
   | "projects"
-  | "services"
-  | "ideas";
+  | "ideas"
+  | "services";
 
 export type ExploreDiscipline =
   | "All"
@@ -32,11 +38,10 @@ export const EXPLORE_CONTENT_TABS: Array<{
   id: ExploreContentType;
   label: string;
 }> = [
-  { id: "all", label: "All Directory" },
-  { id: "creators", label: "Creators" },
-  { id: "projects", label: "Projects & Artwork" },
+  { id: "all", label: "All" },
+  { id: "projects", label: "Projects" },
+  { id: "ideas", label: "Ideas" },
   { id: "services", label: "Services" },
-  { id: "ideas", label: "Ideas & Collabs" },
 ];
 
 export interface ExploreProjectItem {
@@ -60,9 +65,11 @@ export interface ExploreProjectItem {
     username: string;
     displayName: string;
     avatarUrl?: string | null;
+    bio?: string | null;
     disciplines?: string[];
   };
   createdAt?: string;
+  profileCardData: ProfileDisplayProject;
 }
 
 export interface ExploreCreatorItem {
@@ -88,9 +95,9 @@ export interface ExploreServiceItem {
   coverUrl?: string | null;
   coverAlt?: string;
   priceDisplay: string;
-  pricingModel?: "Fixed" | "Hourly" | "Starting At" | string;
+  pricingModel?: string;
   estimatedDuration: string;
-  availabilityStatus: "Available" | "Limited Slots" | "Booked";
+  availabilityStatus: ServiceAvailabilityStatus;
   creatorId?: string;
   creatorUsername: string;
   creatorDisplayName: string;
@@ -99,6 +106,8 @@ export interface ExploreServiceItem {
   promotionId?: string;
   promotionBadge?: string;
   promotionPriority?: number;
+  createdAt?: string;
+  profileCardData: ProfileServiceItem;
 }
 
 export interface ExploreIdeaRoleItem {
@@ -141,6 +150,100 @@ export interface ExploreIdeaItem {
   };
   createdAt?: string;
   updatedAt?: string;
+  profileCardData: ProfileDisplayIdea;
+}
+
+export type ExploreFeedItem =
+  | {
+      kind: "project";
+      id: string;
+      createdAt: string;
+      isPromoted: boolean;
+      promotionPriority: number;
+      promotionId?: string;
+      promotionBadge?: string;
+      item: ExploreProjectItem;
+    }
+  | {
+      kind: "idea";
+      id: string;
+      createdAt: string;
+      isPromoted: boolean;
+      promotionPriority: number;
+      promotionId?: string;
+      promotionBadge?: string;
+      item: ExploreIdeaItem;
+    }
+  | {
+      kind: "service";
+      id: string;
+      createdAt: string;
+      isPromoted: boolean;
+      promotionPriority: number;
+      promotionId?: string;
+      promotionBadge?: string;
+      item: ExploreServiceItem;
+    };
+
+export function compareExploreFeedItems(a: ExploreFeedItem, b: ExploreFeedItem): number {
+  if (a.isPromoted !== b.isPromoted) {
+    return a.isPromoted ? -1 : 1;
+  }
+  if (a.isPromoted && b.isPromoted) {
+    const priorityDiff = (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0);
+    if (priorityDiff !== 0) return priorityDiff;
+  }
+  const timeDiff =
+    (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0);
+  if (timeDiff !== 0) return timeDiff;
+  return a.id.localeCompare(b.id);
+}
+
+export function buildUnifiedExploreFeed(
+  projects: ExploreProjectItem[],
+  ideas: ExploreIdeaItem[],
+  services: ExploreServiceItem[]
+): ExploreFeedItem[] {
+  const combined: ExploreFeedItem[] = [
+    ...projects.map(
+      (project): ExploreFeedItem => ({
+        kind: "project",
+        id: `project:${project.id}`,
+        createdAt: project.createdAt || "",
+        isPromoted: Boolean(project.isPromoted),
+        promotionPriority: project.promotionPriority ?? 0,
+        promotionId: project.promotionId,
+        promotionBadge: project.promotionBadge,
+        item: project,
+      })
+    ),
+    ...ideas.map(
+      (idea): ExploreFeedItem => ({
+        kind: "idea",
+        id: `idea:${idea.id}`,
+        createdAt: idea.createdAt || idea.updatedAt || "",
+        isPromoted: Boolean(idea.isPromoted),
+        promotionPriority: idea.promotionPriority ?? 0,
+        promotionId: idea.promotionId,
+        promotionBadge: idea.promotionBadge,
+        item: idea,
+      })
+    ),
+    ...services.map(
+      (service): ExploreFeedItem => ({
+        kind: "service",
+        id: `service:${service.id}`,
+        createdAt: service.createdAt || "",
+        isPromoted: Boolean(service.isPromoted),
+        promotionPriority: service.promotionPriority ?? 0,
+        promotionId: service.promotionId,
+        promotionBadge: service.promotionBadge,
+        item: service,
+      })
+    ),
+  ];
+
+  return combined.sort(compareExploreFeedItems);
 }
 
 /**

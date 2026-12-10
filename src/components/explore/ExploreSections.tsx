@@ -2,37 +2,71 @@
 
 import React from "react";
 import Link from "next/link";
+import { Compass, RotateCcw, Sparkles, Users } from "lucide-react";
+import { FeedAvatar } from "@/components/ui/FeedAvatar";
+import { deriveInitials, type ProfileServiceItem } from "@/data/mockProfiles";
 import {
-  ArrowUpRight,
-  Briefcase,
-  Layers,
-  Lightbulb,
-  RotateCcw,
-  Sparkles,
-  Users,
-} from "lucide-react";
-import { ExploreProjectCard } from "./ExploreProjectCard";
+  ProfileProjectCard,
+  type ProfileDisplayProject,
+} from "@/components/profile/ProfileProjectCard";
+import {
+  ProfileIdeaCard,
+  type ProfileDisplayIdea,
+} from "@/components/profile/ProfileIdeaCard";
+import { ProfileServiceCard } from "@/components/profile/ProfileServiceCard";
 import { ExploreCreatorCard } from "./ExploreCreatorCard";
-import { ExploreServiceCard } from "./ExploreServiceCard";
-import { ExploreIdeaCard } from "./ExploreIdeaCard";
-import type {
-  ExploreCreatorItem,
-  ExploreIdeaItem,
-  ExploreProjectItem,
-  ExploreServiceItem,
-} from "./exploreTypes";
+import type { ExploreCreatorItem, ExploreFeedItem } from "./exploreTypes";
 
-interface SectionBaseProps {
-  hasFiltersApplied: boolean;
-  onResetFilters: () => void;
+/* ========================================================================= */
+/* 01. CREATORS SEARCH RAIL (SHOWN ABOVE GRID WHEN SEARCHING)                */
+/* ========================================================================= */
+
+interface CreatorsSearchRailProps {
+  creators: ExploreCreatorItem[];
+}
+
+export function CreatorsSearchRail({ creators }: CreatorsSearchRailProps) {
+  if (creators.length === 0) return null;
+
+  return (
+    <section
+      aria-label="Matching creators"
+      className="pb-6 mb-6 border-b border-[#203B35]/10"
+    >
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="inline-flex items-center gap-2">
+          <Users className="h-3.5 w-3.5 text-[#9DB5A5]" />
+          <h2 className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#203B35]">
+            Creators
+          </h2>
+          <span className="rounded-full bg-[#EFECE2] px-2 py-0.5 font-mono text-[10.5px] text-[#203B35] tabular-nums">
+            {creators.length}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 snap-x no-scrollbar">
+        {creators.slice(0, 12).map((creator) => (
+          <div
+            key={creator.id}
+            className="w-[275px] sm:w-[295px] shrink-0 snap-start flex [&>article]:w-full"
+          >
+            <ExploreCreatorCard creator={creator} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 /* ========================================================================= */
-/* 01. CREATORS DISCOVERY SECTION                                            */
+/* 02. CREATORS DIRECTORY GRID (DEDICATED CREATORS TAB)                      */
 /* ========================================================================= */
 
-interface CreatorsDiscoverySectionProps extends SectionBaseProps {
+interface CreatorsDiscoverySectionProps {
   creators: ExploreCreatorItem[];
+  hasFiltersApplied: boolean;
+  onResetFilters: () => void;
 }
 
 export function CreatorsDiscoverySection({
@@ -44,365 +78,345 @@ export function CreatorsDiscoverySection({
     <section
       id="explore-creators"
       aria-labelledby="heading-creators"
-      className="py-10 border-b border-[#203B35]/10 scroll-mt-20"
+      className="py-6"
     >
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+      <div className="flex items-center justify-between gap-4 mb-5">
         <div>
-          <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">01</span>
-            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
-              Community Creators
-            </span>
-          </div>
           <h2
             id="heading-creators"
-            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
+            className="font-serif text-[1.75rem] sm:text-[2.1rem] font-normal leading-[1.1] tracking-[-0.02em] text-[#203B35]"
           >
-            Independent <span className="italic font-normal">Creators</span> &amp; Studios
+            Creators &amp; <span className="italic font-normal">Studios</span>
           </h2>
-          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
-            Explore profiles of independent artists, designers, illustrators, and multidisciplinary practitioners.
+          <p className="mt-1 text-[13.5px] text-[#5D635F]">
+            Independent makers, designers, and collaborators on CreativeSpace.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
-            {creators.length} {creators.length === 1 ? "creator" : "creators"}
-          </span>
-        </div>
+        <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11px] text-[#203B35] shrink-0">
+          {creators.length} {creators.length === 1 ? "creator" : "creators"}
+        </span>
       </div>
 
-      {/* Creators Grid or Clean Structural Empty State */}
       {creators.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {creators.map((creator) => (
             <ExploreCreatorCard key={creator.id} creator={creator} />
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-            <Users className="h-5 w-5 text-[#9DB5A5]" />
-          </div>
-          <h3 className="font-serif text-2xl text-[#203B35]">
-            {hasFiltersApplied
-              ? "No creators match your current filter"
-              : "No creators currently featured"}
-          </h3>
-          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
-            {hasFiltersApplied
-              ? "Try broadening your search term or exploring all creative disciplines."
-              : "Makers who publish portfolios and public profiles will appear in this directory."}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {hasFiltersApplied ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            ) : (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <span>Open Creator Dashboard</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              </Link>
-            )}
-          </div>
-        </div>
+        <ExploreEmptyState
+          title={
+            hasFiltersApplied
+              ? "No creators match your filter"
+              : "No creators currently featured"
+          }
+          description={
+            hasFiltersApplied
+              ? "Try broadening your search term or switching disciplines."
+              : "Creators with public profiles will appear here."
+          }
+          hasFiltersApplied={hasFiltersApplied}
+          onResetFilters={onResetFilters}
+        />
       )}
     </section>
   );
 }
 
 /* ========================================================================= */
-/* 02. PROJECTS DISCOVERY SECTION                                            */
+/* 03. UNIFIED MIXED MASONRY FEED (USES EXACT PROFILE CARDS)                 */
 /* ========================================================================= */
 
-interface ProjectsDiscoverySectionProps extends SectionBaseProps {
-  projects: ExploreProjectItem[];
+interface ExploreFeedCardWrapperProps {
+  feedItem: ExploreFeedItem;
+  currentUserId?: string | null;
+  layoutClassName?: string;
+  onTrackPromoClick: (promotionId?: string) => void;
+  onSelectProject: (project: ProfileDisplayProject) => void;
+  onSelectIdea: (idea: ProfileDisplayIdea) => void;
+  onSelectService: (
+    service: ProfileServiceItem,
+    providerName: string,
+    providerUsername: string,
+    mode?: "details" | "booking"
+  ) => void;
 }
 
-export function ProjectsDiscoverySection({
-  projects,
-  hasFiltersApplied,
-  onResetFilters,
-}: ProjectsDiscoverySectionProps) {
-  return (
-    <section
-      id="explore-projects"
-      aria-labelledby="heading-projects"
-      className="py-10 border-b border-[#203B35]/10 scroll-mt-20"
-    >
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-        <div>
-          <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">02</span>
-            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
-              Projects &amp; Artwork
-            </span>
-          </div>
-          <h2
-            id="heading-projects"
-            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
-          >
-            Curated <span className="italic font-normal">Projects</span> &amp; Artwork
-          </h2>
-          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
-            Discover exhibited portfolios, conceptual explorations, and layered drafts from makers.
-          </p>
-        </div>
+function ExploreFeedCardWrapper({
+  feedItem,
+  currentUserId,
+  layoutClassName = "",
+  onTrackPromoClick,
+  onSelectProject,
+  onSelectIdea,
+  onSelectService,
+}: ExploreFeedCardWrapperProps) {
+  const creator =
+    feedItem.kind === "service"
+      ? {
+          id: feedItem.item.creatorId,
+          username: feedItem.item.creatorUsername,
+          displayName: feedItem.item.creatorDisplayName,
+          avatarUrl: feedItem.item.creatorAvatarUrl,
+        }
+      : feedItem.item.creator;
 
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
-            {projects.length} {projects.length === 1 ? "project" : "projects"}
+  const canReport = Boolean(
+    !currentUserId || !creator.id || currentUserId !== creator.id
+  );
+
+  const kindLabel =
+    feedItem.kind === "project"
+      ? "Project"
+      : feedItem.kind === "idea"
+      ? "Idea"
+      : "Service";
+
+  return (
+    <div
+      className={`${layoutClassName} rounded-[20px] transition-all ${
+        feedItem.isPromoted
+          ? "bg-[#9DB5A5]/16 p-2 ring-1 ring-[#9DB5A5]/55 shadow-[0_16px_36px_-24px_rgba(32,59,53,0.28)]"
+          : ""
+      }`}
+    >
+      {/* Compact Creator Attribution & Type / Promoted Header */}
+      <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+        <Link
+          href={`/profile/${encodeURIComponent(creator.username)}`}
+          className="inline-flex items-center gap-2 min-w-0 group/creator focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40 rounded-md"
+        >
+          <FeedAvatar
+            avatarUrl={creator.avatarUrl}
+            initials={deriveInitials(creator.displayName || creator.username)}
+            tone="#203B35"
+            accent="#C8BDE0"
+            name={creator.displayName}
+            size="xs"
+          />
+          <span className="truncate text-[12px] font-medium text-[#203B35] group-hover/creator:underline">
+            {creator.displayName}
+          </span>
+          <span className="hidden sm:inline font-mono text-[10.5px] text-[#5D635F] truncate">
+            @{creator.username}
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {feedItem.isPromoted && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#203B35] px-2 py-0.5 text-[10px] font-medium text-[#F6F3EB] shadow-xs">
+              <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
+              <span>{feedItem.promotionBadge || "Promoted"}</span>
+            </span>
+          )}
+          <span className="rounded-full border border-[#203B35]/15 bg-[#FAF8F3] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#5D635F]">
+            {kindLabel}
           </span>
         </div>
       </div>
 
-      {/* Projects Grid or Clean Structural Empty State */}
-      {projects.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-          {projects.map((project) => (
-            <ExploreProjectCard key={project.id} project={project} />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-            <Layers className="h-5 w-5 text-[#9DB5A5]" />
-          </div>
-          <h3 className="font-serif text-2xl text-[#203B35]">
-            {hasFiltersApplied
-              ? "No projects match your current filters"
-              : "No projects in this view yet"}
-          </h3>
-          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
-            {hasFiltersApplied
-              ? "Try adjusting your search query or discipline filter to uncover relevant works."
-              : "When projects and artworks are published to the catalog, they will appear dynamically in this discovery grid."}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {hasFiltersApplied ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            ) : (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <span>Create a Project</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              </Link>
-            )}
-          </div>
-        </div>
+      {/* Exact Profile Page Card Component */}
+      {feedItem.kind === "project" && (
+        <ProfileProjectCard
+          project={feedItem.item.profileCardData}
+          onSelectProject={(project) => {
+            onTrackPromoClick(feedItem.promotionId);
+            onSelectProject(project);
+          }}
+          creatorFallback={{
+            id: creator.id,
+            username: creator.username,
+            displayName: creator.displayName,
+          }}
+          canReport={canReport}
+        />
       )}
-    </section>
+
+      {feedItem.kind === "idea" && (
+        <ProfileIdeaCard
+          idea={feedItem.item.profileCardData}
+          onSelectIdea={(idea) => {
+            onTrackPromoClick(feedItem.promotionId);
+            onSelectIdea(idea);
+          }}
+          creatorFallback={{
+            id: creator.id,
+            username: creator.username,
+            displayName: creator.displayName,
+          }}
+          canReport={canReport}
+        />
+      )}
+
+      {feedItem.kind === "service" && (
+        <ProfileServiceCard
+          service={feedItem.item.profileCardData}
+          ownerId={creator.id}
+          ownerUsername={creator.username}
+          ownerDisplayName={creator.displayName}
+          canReport={canReport}
+          onSelectService={(service, mode) => {
+            onTrackPromoClick(feedItem.promotionId);
+            onSelectService(
+              service,
+              creator.displayName,
+              creator.username,
+              mode
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+interface ExploreUnifiedFeedProps {
+  items: ExploreFeedItem[];
+  currentUserId?: string | null;
+  hasFiltersApplied: boolean;
+  onResetFilters: () => void;
+  onTrackPromoClick: (promotionId?: string) => void;
+  onSelectProject: (project: ProfileDisplayProject) => void;
+  onSelectIdea: (idea: ProfileDisplayIdea) => void;
+  onSelectService: (
+    service: ProfileServiceItem,
+    providerName: string,
+    providerUsername: string,
+    mode?: "details" | "booking"
+  ) => void;
+}
+
+export function ExploreUnifiedFeed({
+  items,
+  currentUserId,
+  hasFiltersApplied,
+  onResetFilters,
+  onTrackPromoClick,
+  onSelectProject,
+  onSelectIdea,
+  onSelectService,
+}: ExploreUnifiedFeedProps) {
+  if (items.length === 0) {
+    return (
+      <div className="py-6">
+        <ExploreEmptyState
+          title={
+            hasFiltersApplied
+              ? "Nothing matches your current search or filter"
+              : "No works discovered yet"
+          }
+          description={
+            hasFiltersApplied
+              ? "Try clearing your query or choosing All Disciplines to explore the wider CreativeSpace feed."
+              : "Published projects, open ideas, and studio services will appear here."
+          }
+          hasFiltersApplied={hasFiltersApplied}
+          onResetFilters={onResetFilters}
+        />
+      </div>
+    );
+  }
+
+  const promotedItems = items.filter((item) => item.isPromoted);
+  const organicItems = items.filter((item) => !item.isPromoted);
+
+  return (
+    <div className="space-y-7 pt-2">
+      {/* Promoted Block — always visually pinned at the very top in priority order */}
+      {promotedItems.length > 0 && (
+        <section aria-label="Featured and promoted works">
+          <div className="flex items-center gap-2 mb-3.5">
+            <Sparkles className="h-3.5 w-3.5 text-[#203B35]" />
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#203B35] font-semibold">
+              Promoted Spotlight
+            </span>
+            <span className="h-[1px] flex-1 bg-[#203B35]/12" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
+            {promotedItems.map((feedItem) => (
+              <ExploreFeedCardWrapper
+                key={feedItem.id}
+                feedItem={feedItem}
+                currentUserId={currentUserId}
+                onTrackPromoClick={onTrackPromoClick}
+                onSelectProject={onSelectProject}
+                onSelectIdea={onSelectIdea}
+                onSelectService={onSelectService}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Organic Visual Masonry Feed */}
+      {organicItems.length > 0 && (
+        <section aria-label="Explore discovery feed">
+          {promotedItems.length > 0 && (
+            <div className="flex items-center gap-2 mb-4">
+              <Compass className="h-3.5 w-3.5 text-[#9DB5A5]" />
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#5D635F]">
+                Discover More
+              </span>
+              <span className="h-[1px] flex-1 bg-[#203B35]/10" />
+            </div>
+          )}
+
+          <div className="columns-1 sm:columns-2 lg:columns-3 gap-5">
+            {organicItems.map((feedItem) => (
+              <ExploreFeedCardWrapper
+                key={feedItem.id}
+                feedItem={feedItem}
+                currentUserId={currentUserId}
+                layoutClassName="break-inside-avoid mb-5"
+                onTrackPromoClick={onTrackPromoClick}
+                onSelectProject={onSelectProject}
+                onSelectIdea={onSelectIdea}
+                onSelectService={onSelectService}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 
 /* ========================================================================= */
-/* 04. SERVICES DISCOVERY SECTION                                            */
+/* 04. SHARED EMPTY STATE                                                    */
 /* ========================================================================= */
 
-interface ServicesDiscoverySectionProps extends SectionBaseProps {
-  services: ExploreServiceItem[];
-}
-
-export function ServicesDiscoverySection({
-  services,
+function ExploreEmptyState({
+  title,
+  description,
   hasFiltersApplied,
   onResetFilters,
-}: ServicesDiscoverySectionProps) {
+}: {
+  title: string;
+  description: string;
+  hasFiltersApplied: boolean;
+  onResetFilters: () => void;
+}) {
   return (
-    <section
-      id="explore-services"
-      aria-labelledby="heading-services"
-      className="py-10 border-b border-[#203B35]/10 scroll-mt-20"
-    >
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-        <div>
-          <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">03</span>
-            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
-              Atelier &amp; Client Services
-            </span>
-          </div>
-          <h2
-            id="heading-services"
-            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
-          >
-            Creative <span className="italic font-normal">Services</span> &amp; Commissions
-          </h2>
-          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
-            Book bespoke illustration, branding sprints, photo sessions, and consulting directly from creators.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
-            {services.length} {services.length === 1 ? "service" : "services"}
-          </span>
-        </div>
+    <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
+        <Compass className="h-5 w-5 text-[#9DB5A5]" />
       </div>
-
-      {/* Services Grid or Clean Structural Empty State */}
-      {services.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-          {services.map((service) => (
-            <ExploreServiceCard key={service.id} service={service} />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-            <Briefcase className="h-5 w-5 text-[#9DB5A5]" />
-          </div>
-          <h3 className="font-serif text-2xl text-[#203B35]">
-            {hasFiltersApplied
-              ? "No services match your current filters"
-              : "No services currently offered"}
-          </h3>
-          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
-            {hasFiltersApplied
-              ? "Try searching for different terms or selecting another category."
-              : "When creators publish commission rates and studio offerings, they will appear here for booking."}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {hasFiltersApplied ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            ) : (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <span>Offer a Service</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              </Link>
-            )}
-          </div>
-        </div>
+      <h3 className="font-serif text-2xl text-[#203B35]">{title}</h3>
+      <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
+        {description}
+      </p>
+      {hasFiltersApplied && (
+        <button
+          type="button"
+          onClick={onResetFilters}
+          className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Show Everything</span>
+        </button>
       )}
-    </section>
-  );
-}
-
-/* ========================================================================= */
-/* 05. IDEAS DISCOVERY SECTION                                               */
-/* ========================================================================= */
-
-interface IdeasDiscoverySectionProps extends SectionBaseProps {
-  ideas: ExploreIdeaItem[];
-}
-
-export function IdeasDiscoverySection({
-  ideas,
-  hasFiltersApplied,
-  onResetFilters,
-}: IdeasDiscoverySectionProps) {
-  return (
-    <section
-      id="explore-ideas"
-      aria-labelledby="heading-ideas"
-      className="py-10 scroll-mt-20"
-    >
-      {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-        <div>
-          <div className="inline-flex items-center gap-2 mb-2">
-            <span className="font-mono text-[11px] tracking-[0.16em] text-[#5D635F]">04</span>
-            <span className="h-[1px] w-6 bg-[#9DB5A5]" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#203B35]/80">
-              Open Collaborations &amp; Concepts
-            </span>
-          </div>
-          <h2
-            id="heading-ideas"
-            className="font-serif text-[2.1rem] sm:text-[2.6rem] font-normal leading-[1.08] tracking-[-0.02em] text-[#203B35]"
-          >
-            Collaborative <span className="italic font-normal">Ideas</span> &amp; Inquiries
-          </h2>
-          <p className="mt-1.5 text-[14px] text-[#5D635F] max-w-xl">
-            Explore nascent concepts, join creative inquiries, and find creators recruiting complementary disciplines.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-[#FAF8F3] border border-[#203B35]/15 px-3 py-1 font-mono text-[11.5px] text-[#203B35]">
-            {ideas.length} {ideas.length === 1 ? "idea" : "ideas"}
-          </span>
-        </div>
-      </div>
-
-      {/* Ideas Grid or Clean Structural Empty State */}
-      {ideas.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-          {ideas.map((idea) => (
-            <ExploreIdeaCard key={idea.id} idea={idea} />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#203B35]/15 bg-[#FAF8F3] px-6 py-14 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EFECE2] text-[#203B35]">
-            <Lightbulb className="h-5 w-5 text-[#9DB5A5]" />
-          </div>
-          <h3 className="font-serif text-2xl text-[#203B35]">
-            {hasFiltersApplied
-              ? "No collaborative ideas match your current filters"
-              : "No collaborative concepts posted yet"}
-          </h3>
-          <p className="mt-2 text-[14px] text-[#5D635F] max-w-md mx-auto leading-relaxed">
-            {hasFiltersApplied
-              ? "Try adjusting your search query or discipline filter to uncover open creative opportunities."
-              : "When creators publish collaborative project ideas and open roles, they will appear here."}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {hasFiltersApplied ? (
-              <button
-                type="button"
-                onClick={onResetFilters}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset Filters</span>
-              </button>
-            ) : (
-              <Link
-                href="/ideas"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors"
-              >
-                <span>Browse Ideas Directory</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#9DB5A5]" />
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-    </section>
+    </div>
   );
 }
