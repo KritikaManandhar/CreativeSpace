@@ -929,10 +929,29 @@ export async function deleteAdminCategory(id: string): Promise<{ deleted: boolea
   return parseApiResponse<{ deleted: boolean; id: string }>(res, "Failed to delete category");
 }
 
-export async function fetchAdminActivities(limit: number = 50) {
-  const res = await fetch(`/api/admin/activity?limit=${limit}`, { cache: "no-store" });
-  return parseApiResponse<{ activities: AdminActivityRecord[] }>(
-    res,
-    "Failed to load administrative activity logs"
-  );
+export interface FetchAdminActivitiesParams {
+  limit?: number;
+  q?: string;
+  action?: string;
+  targetType?: string;
+  dateRange?: string;
+}
+
+export async function fetchAdminActivities(arg: number | FetchAdminActivitiesParams = 50) {
+  const params: FetchAdminActivitiesParams = typeof arg === "number" ? { limit: arg } : arg;
+  const search = new URLSearchParams();
+  search.set("limit", String(params.limit ?? 100));
+  if (params.q) search.set("q", params.q);
+  if (params.action && params.action !== "ALL") search.set("action", params.action);
+  if (params.targetType && params.targetType !== "ALL") {
+    search.set("targetType", params.targetType);
+  }
+  if (params.dateRange && params.dateRange !== "ALL") {
+    search.set("dateRange", params.dateRange);
+  }
+  const res = await fetch(`/api/admin/activity?${search.toString()}`, { cache: "no-store" });
+  return parseApiResponse<{
+    activities: AdminActivityRecord[];
+    filters?: { actions: string[]; targetTypes: string[] };
+  }>(res, "Failed to load administrative activity logs");
 }

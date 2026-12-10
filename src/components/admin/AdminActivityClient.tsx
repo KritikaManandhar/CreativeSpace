@@ -1,31 +1,75 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, RefreshCw } from "lucide-react";
+import { Activity, RefreshCw, Search, X } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import { fetchAdminActivities, type AdminActivityRecord } from "@/lib/features/admin";
 
+function formatFilterLabel(value: string) {
+  return value
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export function AdminActivityClient() {
   const [activities, setActivities] = useState<AdminActivityRecord[]>([]);
+  const [availableActions, setAvailableActions] = useState<string[]>([]);
+  const [availableTargetTypes, setAvailableTargetTypes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [actionFilter, setActionFilter] = useState("ALL");
+  const [targetTypeFilter, setTargetTypeFilter] = useState("ALL");
+  const [dateRangeFilter, setDateRangeFilter] = useState("ALL");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAdminActivities(100);
+      const res = await fetchAdminActivities({
+        limit: 100,
+        q: debouncedSearch || undefined,
+        action: actionFilter,
+        targetType: targetTypeFilter,
+        dateRange: dateRangeFilter,
+      });
       setActivities(res.activities);
+      if (res.filters) {
+        setAvailableActions(res.filters.actions || []);
+        setAvailableTargetTypes(res.filters.targetTypes || []);
+      }
     } catch (err: any) {
       setError(err?.message || "Failed to load admin activities");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [debouncedSearch, actionFilter, targetTypeFilter, dateRangeFilter]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    actionFilter !== "ALL" ||
+    targetTypeFilter !== "ALL" ||
+    dateRangeFilter !== "ALL";
+
+  const clearFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setActionFilter("ALL");
+    setTargetTypeFilter("ALL");
+    setDateRangeFilter("ALL");
+  };
 
   return (
     <div className="space-y-6">
@@ -62,15 +106,95 @@ export function AdminActivityClient() {
         </div>
       )}
 
-      <section className="rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] p-5 sm:p-6 shadow-[0_2px_8px_rgba(32,59,53,0.04)]">
+      <section className="rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] p-5 sm:p-6 shadow-[0_2px_8px_rgba(32,59,53,0.04)] space-y-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-4 border-b border-[#203B35]/10">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5D635F]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by summary, action, target, or admin..."
+              aria-label="Search administrative activities"
+              className="w-full rounded-full border border-[#203B35]/15 bg-[#F6F3EB] pl-10 pr-4 py-2 text-[13px] text-[#203B35] placeholder:text-[#5D635F] focus:outline-none focus:border-[#203B35]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              aria-label="Filter by action"
+              className="rounded-full border border-[#203B35]/15 bg-[#F6F3EB] px-3.5 py-2 text-[12.5px] text-[#203B35] focus:outline-none focus:border-[#203B35]"
+            >
+              <option value="ALL">All Actions</option>
+              {availableActions.map((act) => (
+                <option key={act} value={act}>
+                  {formatFilterLabel(act)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={targetTypeFilter}
+              onChange={(e) => setTargetTypeFilter(e.target.value)}
+              aria-label="Filter by target type"
+              className="rounded-full border border-[#203B35]/15 bg-[#F6F3EB] px-3.5 py-2 text-[12.5px] text-[#203B35] focus:outline-none focus:border-[#203B35]"
+            >
+              <option value="ALL">All Targets</option>
+              {availableTargetTypes.map((target) => (
+                <option key={target} value={target}>
+                  {formatFilterLabel(target)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={dateRangeFilter}
+              onChange={(e) => setDateRangeFilter(e.target.value)}
+              aria-label="Filter by time period"
+              className="rounded-full border border-[#203B35]/15 bg-[#F6F3EB] px-3.5 py-2 text-[12.5px] text-[#203B35] focus:outline-none focus:border-[#203B35]"
+            >
+              <option value="ALL">All Time</option>
+              <option value="24h">Last 24 Hours</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1 rounded-full border border-[#203B35]/20 bg-[#EFECE2] px-3 py-2 text-[12px] font-medium text-[#203B35] hover:bg-[#E5E0D2]"
+              >
+                <X className="h-3.5 w-3.5" />
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
         {loading ? (
           <p className="py-10 text-center text-[13px] text-[#5D635F]">
             Loading administrative activities...
           </p>
         ) : activities.length === 0 ? (
-          <p className="py-10 text-center text-[13px] text-[#5D635F]">
-            No administrative activities recorded yet.
-          </p>
+          <div className="py-10 text-center space-y-2">
+            <p className="text-[13px] text-[#5D635F]">
+              {hasActiveFilters
+                ? "No administrative activities match your current search or filters."
+                : "No administrative activities recorded yet."}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#F6F3EB] px-3.5 py-1.5 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2]"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
         ) : (
           <div className="space-y-3">
             {activities.map((item) => (
