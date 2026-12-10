@@ -19,6 +19,9 @@ import {
   Layers,
   Users,
   ExternalLink,
+  Briefcase,
+  XCircle,
+  Clock,
 } from "lucide-react";
 import { CelestialSpark } from "@/components/landing/CreativeSpaceBrand";
 import { IDEA_CATEGORIES } from "./CreateIdeaModal";
@@ -67,11 +70,42 @@ export interface EditIdeaData {
   pendingApplicationsCount?: number;
 }
 
+export interface EditIdeaApplicationData {
+  id: string;
+  roleId: string;
+  role: {
+    id: string;
+    title: string;
+    compensationType: string;
+    compensationAmount: number | null;
+    compensationCurrency: string;
+    compensationRateType: string;
+  };
+  applicant: {
+    id: string;
+    username: string;
+    displayName: string;
+    avatarUrl?: string | null;
+    bio?: string | null;
+    disciplines?: string[];
+  };
+  message: string;
+  skillsAndExperience?: string | null;
+  contribution?: string | null;
+  proposedAmount?: number | null;
+  proposedExplanation?: string | null;
+  agreedAmount?: number | null;
+  negotiationStatus: string;
+  status: string;
+  createdAt: string | Date;
+}
+
 interface EditIdeaModalProps {
   idea: EditIdeaData | null;
   isOpen: boolean;
   onClose: () => void;
   onUpdateIdea: (updatedIdea: EditIdeaData) => void;
+  onRequestsUpdated?: () => void;
 }
 
 const STATUS_META: Record<
@@ -204,10 +238,11 @@ export function EditIdeaModal({
   isOpen,
   onClose,
   onUpdateIdea,
+  onRequestsUpdated,
 }: EditIdeaModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
-  const [activeTab, setActiveTab] = useState<"details" | "roles">("details");
+  const [activeTab, setActiveTab] = useState<"details" | "roles" | "requests">("details");
 
   // Concept fields
   const [title, setTitle] = useState("");
@@ -240,6 +275,12 @@ export function EditIdeaModal({
   const [newRoleSkillInput, setNewRoleSkillInput] = useState("");
   const [addingRole, setAddingRole] = useState(false);
 
+  // Requests / applications state for this idea
+  const [ideaRequests, setIdeaRequests] = useState<EditIdeaApplicationData[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+  const [requestsFilter, setRequestsFilter] = useState<"all" | "pending" | "accepted" | "rejected">("all");
+  const [decidingAppId, setDecidingAppId] = useState<string | null>(null);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -262,6 +303,7 @@ export function EditIdeaModal({
       setNewRoleSkillInput("");
       setActiveTab("details");
       setParticipants(idea.participants || []);
+      setRequestsFilter("all");
     }
   }, [isOpen, idea?.id]);
 
@@ -305,6 +347,51 @@ export function EditIdeaModal({
     };
   }, [isOpen, idea?.id]);
 
+  // Fetch collaboration requests / applications for this idea
+  const fetchIdeaRequests = async () => {
+    if (!idea?.id || idea.id.startsWith("idea-")) {
+      setIdeaRequests([]);
+      return;
+    }
+    setLoadingRequests(true);
+    try {
+      const res = await fetch(`/api/ideas/${idea.id}/applications`, { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        setIdeaRequests(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setLoadingRequests(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !idea?.id || idea.id.startsWith("idea-")) {
+      setIdeaRequests([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingRequests(true);
+    fetch(`/api/ideas/${idea.id}/applications`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled) return;
+        setIdeaRequests(Array.isArray(json?.data) ? json.data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setIdeaRequests([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRequests(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, idea?.id]);
+
   // Close on Escape
   useEffect(() => {
     if (!isOpen) return;
@@ -323,6 +410,62 @@ export function EditIdeaModal({
   const statusInfo = STATUS_META[idea.status] || STATUS_META.Draft;
   const statusTransitions = NEXT_STATUS_OPTIONS[idea.status] || [];
   const canEditRoles = idea.status !== "Completed" && idea.status !== "Archived";
+  const pendingRequestsCount = ideaRequests.filter((r) => r.status === "Pending").length;
+
+  const handleRequestDecision = async (applicationId: string, action: "accept" | "reject") => {
+    if (!idea?.id) return;
+    setDecidingAppId(applicationId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/ideas/${idea.id}/applications/${applicationId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || `Failed to ${action} request`);
+      }
+
+      await fetchIdeaRequests();
+
+      // Refresh idea roles & participants so accepted counts stay in sync
+      const ideaRes = await fetch(`/api/ideas/${idea.id}`, { cache: "no-store" });
+      if (ideaRes.ok) {
+        const ideaJson = await ideaRes.json();
+        if (ideaJson?.data) {
+          const freshParticipants = Array.isArray(ideaJson.data.participants)
+            ? ideaJson.data.participants.map((p: any) => ({
+                id: p.id,
+                userId: p.userId,
+                roleId: p.roleId,
+                roleTitle: p.role?.title || p.roleTitle || "Collaborator",
+                joinedAt: p.joinedAt,
+                user: p.user,
+              }))
+            : participants;
+          setParticipants(freshParticipants);
+          onUpdateIdea({
+            ...idea,
+            roles: ideaJson.data.roles || idea.roles,
+            participants: freshParticipants,
+            pendingApplicationsCount: Math.max(
+              0,
+              (idea.pendingApplicationsCount ?? pendingRequestsCount) - 1
+            ),
+          });
+        }
+      }
+
+      onRequestsUpdated?.();
+      notifyIdeasUpdated();
+      showToast(action === "accept" ? "Collaboration request accepted." : "Collaboration request declined.");
+    } catch (err: any) {
+      setError(err.message || "Could not update collaboration request");
+    } finally {
+      setDecidingAppId(null);
+    }
+  };
 
   const showToast = (msg: string) => {
     setSuccessMsg(msg);
@@ -848,6 +991,26 @@ export function EditIdeaModal({
             >
               <Users className="h-3.5 w-3.5" />
               <span>Roles ({consolidatedRoles.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("requests");
+                setError(null);
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors ${
+                activeTab === "requests"
+                  ? "border-[#203B35] text-[#203B35]"
+                  : "border-transparent text-[#5D635F] hover:text-[#203B35]"
+              }`}
+            >
+              <Briefcase className="h-3.5 w-3.5" />
+              <span>Requests ({ideaRequests.length})</span>
+              {pendingRequestsCount > 0 && (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E5A93C] px-1 text-[10px] font-bold text-[#203B35]">
+                  {pendingRequestsCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -1659,6 +1822,197 @@ export function EditIdeaModal({
               )}
             </div>
           )}
+
+          {activeTab === "requests" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#203B35]">Collaboration Requests</h3>
+                  <p className="text-xs text-[#5D635F]">
+                    Review creator applications submitted for roles on this idea.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "pending", label: "Pending" },
+                      { id: "accepted", label: "Accepted" },
+                      { id: "rejected", label: "Declined" },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setRequestsFilter(f.id)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        requestsFilter === f.id
+                          ? "bg-[#203B35] text-[#FAF8F3]"
+                          : "bg-[#EFECE2]/70 text-[#5D635F] hover:bg-[#EFECE2] hover:text-[#203B35]"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {loadingRequests ? (
+                <div className="flex items-center justify-center py-12 text-xs text-[#5D635F] gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#203B35]" />
+                  <span>Loading requests...</span>
+                </div>
+              ) : (() => {
+                const filtered = ideaRequests.filter((req) => {
+                  if (requestsFilter === "pending") return req.status === "Pending";
+                  if (requestsFilter === "accepted") return req.status === "Accepted";
+                  if (requestsFilter === "rejected") {
+                    return (
+                      req.status === "Rejected" ||
+                      req.status === "Declined" ||
+                      req.status === "Withdrawn" ||
+                      req.status === "Canceled"
+                    );
+                  }
+                  return true;
+                });
+
+                if (filtered.length === 0) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-[#203B35]/20 bg-white p-10 text-center space-y-2">
+                      <Briefcase className="h-7 w-7 text-[#203B35]/30 mx-auto" />
+                      <p className="text-sm font-bold text-[#203B35]">
+                        No collaboration requests yet
+                      </p>
+                      <p className="text-xs text-[#5D635F]">
+                        When creators apply to collaborate on this idea, their requests will appear here.
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {filtered.map((req) => {
+                      const isPending = req.status === "Pending";
+                      const isBusy = decidingAppId === req.id;
+
+                      return (
+                        <div
+                          key={req.id}
+                          className="rounded-2xl border border-[#203B35]/12 bg-white p-4 sm:p-5 space-y-3 shadow-sm"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {req.applicant?.avatarUrl ? (
+                                <img
+                                  src={req.applicant.avatarUrl}
+                                  alt={req.applicant.displayName}
+                                  className="h-10 w-10 rounded-full object-cover shrink-0 border border-[#203B35]/10"
+                                />
+                              ) : (
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#203B35] text-xs font-bold text-[#FAF8F3] shrink-0">
+                                  {req.applicant?.displayName?.[0] || "C"}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-bold text-[#203B35] truncate">
+                                    {req.applicant?.displayName || req.applicant?.username}
+                                  </span>
+                                  <span className="text-xs text-[#5D635F]">
+                                    @{req.applicant?.username}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#5D635F] mt-0.5">
+                                  Applied for{" "}
+                                  <strong className="text-[#203B35]">{req.role?.title}</strong>
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                                isPending
+                                  ? "bg-amber-100 text-amber-800"
+                                  : req.status === "Accepted"
+                                  ? "bg-[#4E9F76]/20 text-[#1F5C41]"
+                                  : "bg-rose-100 text-rose-800"
+                              }`}
+                            >
+                              {isPending && <Clock className="h-3 w-3" />}
+                              {req.status === "Accepted" && <CheckCircle2 className="h-3 w-3" />}
+                              {(req.status === "Rejected" || req.status === "Declined") && (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              <span>{req.status}</span>
+                            </span>
+                          </div>
+
+                          {req.message && (
+                            <p className="rounded-xl border border-[#203B35]/10 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] italic">
+                              &ldquo;{req.message}&rdquo;
+                            </p>
+                          )}
+
+                          {req.skillsAndExperience && (
+                            <p className="text-xs text-[#5D635F]">
+                              <strong className="text-[#203B35]">Experience:</strong>{" "}
+                              {req.skillsAndExperience}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#203B35]/08">
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#5D635F]">
+                              <span>
+                                Terms:{" "}
+                                <strong className="text-[#203B35]">
+                                  {req.agreedAmount
+                                    ? `NPR ${Number(req.agreedAmount).toLocaleString()}`
+                                    : req.proposedAmount
+                                    ? `NPR ${Number(req.proposedAmount).toLocaleString()}`
+                                    : req.role?.compensationType === "Fixed" &&
+                                      req.role?.compensationAmount
+                                    ? `NPR ${Number(req.role.compensationAmount).toLocaleString()}`
+                                    : req.role?.compensationType || "Negotiable"}
+                                </strong>
+                              </span>
+                              <span>•</span>
+                              <span>Submitted {new Date(req.createdAt).toLocaleDateString()}</span>
+                            </div>
+
+                            {isPending && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRequestDecision(req.id, "reject")}
+                                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                                  <span>Decline</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRequestDecision(req.id, "accept")}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#203B35] px-3.5 py-1.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#162A26] disabled:opacity-50"
+                                >
+                                  {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                                  <span>Accept</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -1690,7 +2044,7 @@ export function EditIdeaModal({
                 </>
               )}
             </button>
-          ) : (
+          ) : activeTab === "roles" ? (
             <button
               type="button"
               onClick={handleSaveRolesSection}
@@ -1709,7 +2063,7 @@ export function EditIdeaModal({
                 </>
               )}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>,

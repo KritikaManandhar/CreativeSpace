@@ -18,6 +18,10 @@ import {
   Trash2,
 } from "lucide-react";
 import type { ProfileProjectItem } from "@/data/mockProfiles";
+import { PromoteContentModal } from "@/components/promotions/PromoteContentModal";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 
 interface MyProjectsSectionProps {
   projects: ProfileProjectItem[];
@@ -39,6 +43,7 @@ export function MyProjectsSection({
 }: MyProjectsSectionProps) {
   const [filter, setFilter] = useState<string>("All");
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [promotingProject, setPromotingProject] = useState<ProfileProjectItem | null>(null);
 
   const filterTabs = useMemo(() => {
     const inProgressCount = projects.filter((p) => p.status === "InProgress").length;
@@ -336,20 +341,44 @@ export function MyProjectsSection({
                     )}
                   </div>
 
-                  {/* Primary Manage Button */}
-                  <button
-                    type="button"
-                    onClick={() => onSelectProject?.(project)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] hover:border-[#203B35] transition-all"
-                  >
-                    <span>Manage</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {UUID_REGEX.test(project.id) && (
+                      <button
+                        type="button"
+                        onClick={() => setPromotingProject(project)}
+                        title="Optional: Promote project to Home & Explore via Khalti"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#9DB5A5]/60 bg-[#9DB5A5]/20 px-3 py-1.5 text-[11.5px] font-medium text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] transition-colors"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Promote</span>
+                      </button>
+                    )}
+                    {/* Primary Manage Button */}
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject?.(project)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] hover:border-[#203B35] transition-all"
+                    >
+                      <span>Manage</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+      {promotingProject && (
+        <PromoteContentModal
+          isOpen={Boolean(promotingProject)}
+          onClose={() => setPromotingProject(null)}
+          targetType="Project"
+          targetId={promotingProject.id}
+          targetTitle={promotingProject.title}
+          isEligible={promotingProject.isPublished !== false}
+          eligibilityWarning="Make this project Public before promoting it on Home & Explore."
+        />
       )}
     </section>
   );

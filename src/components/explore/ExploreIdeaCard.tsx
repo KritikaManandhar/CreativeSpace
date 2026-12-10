@@ -43,6 +43,14 @@ export function getExploreIdeaStatusStyle(status: string): {
 }
 
 export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
+  const trackPromoClick = () => {
+    if (!idea.promotionId) return;
+    fetch(`/api/promotions/${encodeURIComponent(idea.promotionId)}/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metric: "click" }),
+    }).catch(() => {});
+  };
   const [imageError, setImageError] = useState(false);
   const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(idea.coverUrl) : null;
   const ideaDetailHref = `/ideas/${encodeURIComponent(idea.id)}`;
@@ -57,7 +65,7 @@ export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
     0;
 
   return (
-    <article className="group flex flex-col justify-between rounded-[16px] border border-[#203B35]/12 bg-[#FAF8F3] p-3.5 transition-all duration-300 hover:border-[#203B35]/25 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)]">
+    <article className={`group flex flex-col justify-between rounded-[16px] border p-3.5 transition-all duration-300 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)] ${idea.isPromoted ? "border-[#9DB5A5] bg-[#FAF8F3] ring-1 ring-[#9DB5A5]/45 hover:border-[#203B35]/40" : "border-[#203B35]/12 bg-[#FAF8F3] hover:border-[#203B35]/25"}`}>
       <div>
         {/* Cover Thumbnail / Concept Frame */}
         <Link
@@ -84,6 +92,14 @@ export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
                 Concept &amp; Collaboration
               </p>
             </div>
+          )}
+
+          {/* Promoted Badge */}
+          {idea.isPromoted && (
+            <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#203B35] px-2.5 py-0.5 text-[10px] font-medium text-[#F6F3EB] shadow-sm">
+              <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
+              <span>{idea.promotionBadge || "Promoted"}</span>
+            </span>
           )}
 
           {/* Top-Left Category Tag */}
@@ -190,6 +206,7 @@ export function ExploreIdeaCard({ idea }: ExploreIdeaCardProps) {
           />
           <Link
             href={ideaDetailHref}
+            onClick={trackPromoClick}
             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#203B35] px-3 py-1.5 text-[12px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
           >
             <span>Explore</span>

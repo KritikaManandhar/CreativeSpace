@@ -237,6 +237,7 @@ model User {
   socialPrivacy SocialPrivacy @default(Public)
   role            UserRole      @default(USER)
   timezone        String        @default("UTC")
+  emailVerified   DateTime?
   isAdmin         Boolean       @default(false)
   isSuspended     Boolean       @default(false)
   suspendedAt     DateTime?
@@ -294,6 +295,9 @@ model User {
   postPollVotes          PostPollVote[]                @relation("UserPostPollVotes")
   adminActivities        AdminActivity[]               @relation("AdminActivityActor")
   promotionsCreated      Promotion[]                   @relation("PromotionCreator")
+  creatorPromotions      Promotion[]                   @relation("CreatorPromotions")
+  reviewedPromotions     Promotion[]                   @relation("PromotionReviewer")
+  promotionPayments      PromotionPayment[]            @relation("PromotionPayer")
 
   @@map("users")
 }
@@ -1388,9 +1392,12 @@ model PostTag {
 
 enum PromotionStatus {
   Draft
+  Pending
   Active
   Scheduled
   Paused
+  Expired
+  Rejected
   Ended
 }
 
@@ -1402,29 +1409,123 @@ enum PromotionType {
   SpotlightChallenge
 }
 
+enum PromotionTargetType {
+  Project
+  Idea
+  Service
+}
+
+enum PromotionPlacement {
+  Home
+  Explore
+  HomeAndExplore
+}
+
+enum PromotionPaymentStatus {
+  Pending
+  Initiated
+  Completed
+  Failed
+  Expired
+  Refunded
+}
+
+model PromotionPackage {
+  id                    String                @id @default(uuid())
+  slug                  String                @unique
+  name                  String
+  tagline               String?
+  description           String?               @db.Text
+  priceNpr              Int
+  currency              String                @default("NPR")
+  durationDays          Int
+  priorityWeight        Int                   @default(10)
+  defaultPlacement      PromotionPlacement    @default(HomeAndExplore)
+  supportedContentTypes PromotionTargetType[]
+  badgeLabel            String                @default("Promoted")
+  features              String[]              @default([])
+  isActive              Boolean               @default(true)
+  sortOrder             Int                   @default(0)
+  createdAt             DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @db.Timestamptz(3)
+  promotions            Promotion[]
+  payments              PromotionPayment[]
+
+  @@index([isActive, sortOrder])
+  @@map("promotion_packages")
+}
+
 model Promotion {
-  id          String          @id @default(uuid())
-  title       String
-  description String?         @db.Text
-  code        String?         @unique
-  type        PromotionType   @default(PlatformBanner)
-  status      PromotionStatus @default(Active)
-  targetScope String          @default("All Creators")
-  placement   String          @default("Explore & Feed")
-  discountPct Int?
-  impressions Int             @default(0)
-  clicks      Int             @default(0)
-  redemptions Int             @default(0)
-  startsAt    DateTime        @default(now()) @db.Timestamptz(3)
-  endsAt      DateTime?       @db.Timestamptz(3)
-  createdById String?
-  createdBy   User?           @relation("PromotionCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
-  dailyStats  PromotionDailyStat[]
+  id                  String               @id @default(uuid())
+  title               String
+  description         String?              @db.Text
+  code                String?              @unique
+  type                PromotionType        @default(PlatformBanner)
+  status              PromotionStatus      @default(Active)
+  targetScope         String               @default("All Creators")
+  placement           String               @default("Explore & Feed")
+  discountPct         Int?
+  impressions         Int                  @default(0)
+  clicks              Int                  @default(0)
+  redemptions         Int                  @default(0)
+  startsAt            DateTime             @default(now()) @db.Timestamptz(3)
+  endsAt              DateTime?            @db.Timestamptz(3)
+  createdById         String?
+  createdBy           User?                @relation("PromotionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  creatorId           String?
+  creator             User?                @relation("CreatorPromotions", fields: [creatorId], references: [id], onDelete: SetNull)
+  packageId           String?
+  package             PromotionPackage?    @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  targetType          PromotionTargetType?
+  targetId            String?
+  targetTitle         String?
+  targetSlugOrHandle  String?
+  placementScope      PromotionPlacement   @default(HomeAndExplore)
+  priorityScore       Int                  @default(10)
+  durationDays        Int                  @default(7)
+  eligibilityChecked  Boolean              @default(false)
+  eligibilityNotes    String?              @db.Text
+  reviewedById        String?
+  reviewedBy          User?                @relation("PromotionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt          DateTime?            @db.Timestamptz(3)
+  rejectionReason     String?              @db.Text
+  isFeaturedPlacement Boolean              @default(true)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  dailyStats          PromotionDailyStat[]
+  payments            PromotionPayment[]
 
   @@index([status, startsAt])
+  @@index([targetType, targetId])
+  @@index([creatorId, status])
   @@map("promotions")
+}
+
+model PromotionPayment {
+  id                String                 @id @default(uuid())
+  promotionId       String
+  promotion         Promotion              @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  payerId           String?
+  payer             User?                  @relation("PromotionPayer", fields: [payerId], references: [id], onDelete: SetNull)
+  packageId         String?
+  package           PromotionPackage?      @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  provider          String                 @default("Khalti")
+  pidx              String?                @unique
+  purchaseOrderId   String                 @unique
+  transactionId     String?
+  amountNpr         Int
+  amountPaisa       Int
+  status            PromotionPaymentStatus @default(Pending)
+  paymentUrl        String?
+  verifiedByAdminId String?
+  verifiedAt        DateTime?              @db.Timestamptz(3)
+  rawResponse       Json?
+  createdAt         DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([payerId])
+  @@map("promotion_payments")
 }
 
 model PromotionDailyStat {

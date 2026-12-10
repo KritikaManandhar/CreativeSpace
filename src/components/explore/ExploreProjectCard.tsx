@@ -15,6 +15,14 @@ interface ExploreProjectCardProps {
 
 export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
   const [liked, setLiked] = useState(false);
+  const trackPromoClick = () => {
+    if (!project.promotionId) return;
+    fetch(`/api/promotions/${encodeURIComponent(project.promotionId)}/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metric: "click" }),
+    }).catch(() => {});
+  };
   const [imageError, setImageError] = useState(false);
   const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(project.coverUrl) : null;
   const baseLikes = project.likesCount ?? 0;
@@ -24,10 +32,11 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
   const initials = deriveInitials(creatorName);
 
   return (
-    <article className="group flex flex-col rounded-[16px] border border-[#203B35]/12 bg-[#FAF8F3] p-3.5 transition-all duration-300 hover:border-[#203B35]/25 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)]">
+    <article className={`group flex flex-col rounded-[16px] border p-3.5 transition-all duration-300 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)] ${project.isPromoted ? "border-[#9DB5A5] bg-[#FAF8F3] ring-1 ring-[#9DB5A5]/45 hover:border-[#203B35]/40" : "border-[#203B35]/12 bg-[#FAF8F3] hover:border-[#203B35]/25"}`}>
       {/* Artwork Media Frame */}
       <Link
         href={`/projects/${encodeURIComponent(project.id)}`}
+        onClick={trackPromoClick}
         className="relative block aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-[#EFECE2] border border-[#203B35]/10 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
         aria-label={`View project details for ${project.title}`}
       >
@@ -65,8 +74,13 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
           </span>
         )}
 
-        {/* Featured Ribbon Badge */}
-        {project.isFeatured && (
+        {/* Promoted Badge */}
+        {project.isPromoted ? (
+          <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#203B35] px-2.5 py-0.5 text-[10px] font-medium text-[#F6F3EB] shadow-sm">
+            <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
+            <span>{project.promotionBadge || "Promoted"}</span>
+          </span>
+        ) : project.isFeatured && (
           <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#FAF8F3]/95 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium text-[#203B35] border border-[#203B35]/10 shadow-sm">
             <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
             <span>Featured</span>

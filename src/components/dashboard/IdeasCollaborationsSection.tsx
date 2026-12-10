@@ -36,6 +36,10 @@ import { CreateIdeaModal } from "@/components/ideas/CreateIdeaModal";
 import { EditIdeaModal, EditIdeaData } from "@/components/ideas/EditIdeaModal";
 import { JoinedIdeaCollaboratorModal } from "@/components/ideas/JoinedIdeaCollaboratorModal";
 import { ReviewApplicationModal, ApplicationDetailData } from "@/components/ideas/ReviewApplicationModal";
+import { PromoteContentModal } from "@/components/promotions/PromoteContentModal";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 import {
   openIdeaMessenger,
   openApplicationMessenger,
@@ -115,6 +119,7 @@ export function IdeasCollaborationsSection({
   const [editingIdea, setEditingIdea] = useState<EditIdeaData | null>(null);
   const [selectedJoinedIdea, setSelectedJoinedIdea] = useState<any | null>(null);
   const [reviewingApp, setReviewingApp] = useState<ApplicationDetailData | null>(null);
+  const [promotingIdea, setPromotingIdea] = useState<any | null>(null);
 
   // Live state
   const [ownedIdeas, setOwnedIdeas] = useState<any[]>([]);
@@ -716,6 +721,17 @@ export function IdeasCollaborationsSection({
                         </button>
 
                         <div className="flex items-center gap-1.5">
+                          {UUID_REGEX.test(idea.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setPromotingIdea(idea)}
+                              title="Optional: Promote idea to attract collaborators via Khalti"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#9DB5A5]/60 bg-[#9DB5A5]/20 px-3 py-1.5 text-xs font-medium text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] transition-colors"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              <span>Promote</span>
+                            </button>
+                          )}
                           {(totalAccepted > 0 || isInProgress) && (
                             <button
                               type="button"
@@ -1346,6 +1362,9 @@ export function IdeasCollaborationsSection({
         idea={editingIdea}
         isOpen={!!editingIdea}
         onClose={() => setEditingIdea(null)}
+        onRequestsUpdated={() => {
+          fetchDashboardIdeasData();
+        }}
         onUpdateIdea={(updated) => {
           setEditingIdea(updated);
           setFailedCoverKeys((prev) => {
@@ -1406,6 +1425,20 @@ export function IdeasCollaborationsSection({
           }
         }}
       />
+
+      {promotingIdea && (
+        <PromoteContentModal
+          isOpen={Boolean(promotingIdea)}
+          onClose={() => setPromotingIdea(null)}
+          targetType="Idea"
+          targetId={promotingIdea.id}
+          targetTitle={promotingIdea.title}
+          isEligible={
+            promotingIdea.status !== "Draft" && promotingIdea.status !== "Archived"
+          }
+          eligibilityWarning="Publish or set this idea to Recruiting before promoting it to collaborators."
+        />
+      )}
     </section>
   );
 }

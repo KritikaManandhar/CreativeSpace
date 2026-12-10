@@ -8,6 +8,7 @@ import {
 import { MOCK_PROFILES } from "@/data/mockProfiles";
 import { storageService } from "@/lib/storage";
 import { consolidateIdeaRoles } from "@/lib/idea-roles";
+import { getActivePromotionsMap } from "@/lib/promotions";
 import { sanitizeExploreImageUrl } from "@/components/explore/exploreTypes";
 import type {
   ExploreCreatorItem,
@@ -54,7 +55,8 @@ export async function getExploreInitialData(): Promise<{
   ideas: ExploreIdeaItem[];
 }> {
   try {
-    const [dbProjects, dbUsers, dbServices, dbIdeas] = await Promise.all([
+    const [activeExplorePromos, dbProjects, dbUsers, dbServices, dbIdeas] = await Promise.all([
+      getActivePromotionsMap("Explore").catch(() => new Map()),
       // 01. Projects: Public projects with creator and assets
       prisma.project.findMany({
         where: { visibility: Visibility.Public },
@@ -347,22 +349,60 @@ export async function getExploreInitialData(): Promise<{
     );
     const finalCreators = [...mappedDbCreators, ...additionalMockCreators];
 
-    // Combine projects (real DB projects first, followed by mock projects if DB has few)
-    const finalProjects =
-      mappedDbProjects.length > 0 ? [...mappedDbProjects, ...mockProjects] : mockProjects;
+    const enrichedProjects = (
+      mappedDbProjects.length > 0 ? [...mappedDbProjects, ...mockProjects] : mockProjects
+    )
+      .map((project) => {
+        const promo = activeExplorePromos.get(`Project:${project.id}`);
+        return promo
+          ? {
+              ...project,
+              isPromoted: true,
+              promotionId: promo.promotionId,
+              promotionBadge: promo.badgeLabel,
+              promotionPriority: promo.priorityScore,
+            }
+          : project;
+      })
+      .sort((a, b) => (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0));
 
-    // Combine services (real DB services first, followed by mock services)
-    const finalServices =
-      mappedDbServices.length > 0 ? [...mappedDbServices, ...mockServices] : mockServices;
+    const enrichedServices = (
+      mappedDbServices.length > 0 ? [...mappedDbServices, ...mockServices] : mockServices
+    )
+      .map((service) => {
+        const promo = activeExplorePromos.get(`Service:${service.id}`);
+        return promo
+          ? {
+              ...service,
+              isPromoted: true,
+              promotionId: promo.promotionId,
+              promotionBadge: promo.badgeLabel,
+              promotionPriority: promo.priorityScore,
+            }
+          : service;
+      })
+      .sort((a, b) => (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0));
 
-    // Ideas (real DB ideas first)
-    const finalIdeas = mappedDbIdeas;
+    const enrichedIdeas = mappedDbIdeas
+      .map((idea) => {
+        const promo = activeExplorePromos.get(`Idea:${idea.id}`);
+        return promo
+          ? {
+              ...idea,
+              isPromoted: true,
+              promotionId: promo.promotionId,
+              promotionBadge: promo.badgeLabel,
+              promotionPriority: promo.priorityScore,
+            }
+          : idea;
+      })
+      .sort((a, b) => (b.promotionPriority ?? 0) - (a.promotionPriority ?? 0));
 
     return {
-      projects: finalProjects,
+      projects: enrichedProjects,
       creators: finalCreators,
-      services: finalServices,
-      ideas: finalIdeas,
+      services: enrichedServices,
+      ideas: enrichedIdeas,
     };
   } catch (err) {
     console.error("Failed to fetch initial explore data from database:", err);

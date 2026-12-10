@@ -17,6 +17,10 @@ import {
   formatServicePrice,
   type ProfileServiceItem,
 } from "@/data/mockProfiles";
+import { PromoteContentModal } from "@/components/promotions/PromoteContentModal";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 
 export interface MyServicesSectionProps {
   services: ProfileServiceItem[];
@@ -38,6 +42,7 @@ export function MyServicesSection({
 }: MyServicesSectionProps) {
   const [filter, setFilter] = useState<ServiceFilter>("all");
   const [brokenCoverUrls, setBrokenCoverUrls] = useState<Record<string, string>>({});
+  const [promotingService, setPromotingService] = useState<ProfileServiceItem | null>(null);
 
   const counts = useMemo(() => {
     const published = services.filter((s) => s.isPublished).length;
@@ -383,6 +388,17 @@ export function MyServicesSection({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
+                    {UUID_REGEX.test(service.id) && (
+                      <button
+                        type="button"
+                        onClick={() => setPromotingService(service)}
+                        title="Optional: Promote service on Home & Explore via Khalti"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#9DB5A5]/60 bg-[#9DB5A5]/20 px-3 py-1.5 text-[11.5px] font-medium text-[#203B35] hover:bg-[#203B35] hover:text-[#FAF8F3] transition-colors"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Promote</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onEditService?.(service)}
@@ -397,6 +413,17 @@ export function MyServicesSection({
             );
           })}
         </div>
+      )}
+      {promotingService && (
+        <PromoteContentModal
+          isOpen={Boolean(promotingService)}
+          onClose={() => setPromotingService(null)}
+          targetType="Service"
+          targetId={promotingService.id}
+          targetTitle={promotingService.title}
+          isEligible={Boolean(promotingService.isPublished)}
+          eligibilityWarning="Publish this service live before promoting it so clients can discover & book it."
+        />
       )}
     </div>
   );

@@ -275,13 +275,103 @@ export interface AdminBookingRecord {
   client?: { id: string; username: string; displayName: string } | null;
 }
 
-export type PromotionStatusValue = "Draft" | "Active" | "Scheduled" | "Paused" | "Ended";
+export type PromotionStatusValue =
+  | "Draft"
+  | "Pending"
+  | "Active"
+  | "Scheduled"
+  | "Paused"
+  | "Expired"
+  | "Rejected"
+  | "Ended";
 export type PromotionTypeValue =
   | "FeaturedCreator"
   | "PlatformBanner"
   | "CampaignBoost"
   | "BookingDiscount"
   | "SpotlightChallenge";
+export type PromotionTargetTypeValue = "Project" | "Idea" | "Service";
+export type PromotionPlacementValue = "Home" | "Explore" | "HomeAndExplore";
+export type PromotionPaymentStatusValue =
+  | "Pending"
+  | "Initiated"
+  | "Completed"
+  | "Failed"
+  | "Expired"
+  | "Refunded";
+
+export interface AdminPromotionPackageRecord {
+  id: string;
+  slug: string;
+  name: string;
+  tagline?: string | null;
+  description?: string | null;
+  priceNpr: number;
+  currency: string;
+  durationDays: number;
+  priorityWeight: number;
+  defaultPlacement: PromotionPlacementValue;
+  supportedContentTypes: PromotionTargetTypeValue[];
+  badgeLabel: string;
+  features: string[];
+  isActive: boolean;
+  sortOrder: number;
+  _count?: {
+    promotions: number;
+    payments: number;
+  };
+}
+
+export interface AdminPromotionPaymentRecord {
+  id: string;
+  promotionId: string;
+  payerId?: string | null;
+  packageId?: string | null;
+  provider: string;
+  pidx?: string | null;
+  purchaseOrderId: string;
+  transactionId?: string | null;
+  amountNpr: number;
+  amountPaisa: number;
+  status: PromotionPaymentStatusValue;
+  paymentUrl?: string | null;
+  verifiedByAdminId?: string | null;
+  verifiedAt?: string | null;
+  createdAt: string;
+  payer?: {
+    id: string;
+    username: string;
+    displayName: string;
+    email?: string | null;
+  } | null;
+  package?: {
+    id: string;
+    name: string;
+    priceNpr: number;
+    durationDays: number;
+  } | null;
+  promotion?: {
+    id: string;
+    title: string;
+    status: PromotionStatusValue;
+    targetType?: PromotionTargetTypeValue | null;
+    targetId?: string | null;
+    targetTitle?: string | null;
+  } | null;
+}
+
+export interface PromotionEligibilityResult {
+  eligible: boolean;
+  targetTitle: string | null;
+  targetHandle: string | null;
+  targetHref: string | null;
+  checks: Array<{
+    key: string;
+    label: string;
+    passed: boolean;
+    detail: string;
+  }>;
+}
 
 export interface AdminPromotionRecord {
   id: string;
@@ -292,14 +382,49 @@ export interface AdminPromotionRecord {
   status: PromotionStatusValue;
   targetScope: string;
   placement: string;
+  placementScope?: PromotionPlacementValue;
+  priorityScore?: number;
+  durationDays?: number;
+  targetType?: PromotionTargetTypeValue | null;
+  targetId?: string | null;
+  targetTitle?: string | null;
+  targetSlugOrHandle?: string | null;
+  eligibilityChecked?: boolean;
+  eligibilityNotes?: string | null;
+  rejectionReason?: string | null;
+  reviewedAt?: string | null;
+  isFeaturedPlacement?: boolean;
   discountPct?: number | null;
   impressions: number;
   clicks: number;
   redemptions: number;
+  ctr?: number;
+  remainingHours?: number | null;
   startsAt: string;
   endsAt?: string | null;
   createdAt: string;
   createdBy?: { id: string; username: string; displayName: string } | null;
+  creator?: {
+    id: string;
+    username: string;
+    displayName: string;
+    email?: string | null;
+    avatarUrl?: string | null;
+    isSuspended?: boolean;
+  } | null;
+  reviewedBy?: { id: string; username: string; displayName: string } | null;
+  package?: {
+    id: string;
+    slug: string;
+    name: string;
+    priceNpr: number;
+    durationDays: number;
+    priorityWeight: number;
+    defaultPlacement: PromotionPlacementValue;
+    badgeLabel: string;
+  } | null;
+  latestPayment?: AdminPromotionPaymentRecord | null;
+  eligibility?: PromotionEligibilityResult;
 }
 
 export interface AdminActivityRecord {
@@ -465,28 +590,65 @@ export async function fetchAdminBookings(status: "all" | "active" | "completed" 
   }>(res, "Failed to load platform bookings");
 }
 
-export async function fetchAdminPromotions() {
-  const res = await fetch("/api/admin/promotions", { cache: "no-store" });
+export interface AdminPromotionsSummary {
+  totalPromotions: number;
+  activePromotions: number;
+  pendingPromotions: number;
+  expiredPromotions: number;
+  rejectedPromotions: number;
+  totalImpressions: number;
+  totalClicks: number;
+  totalRedemptions: number;
+  averageCtr: number;
+  totalRevenueNpr: number;
+  completedPaymentsCount: number;
+  pendingPaymentsCount: number;
+  contentBreakdown: Array<{
+    targetType: PromotionTargetTypeValue;
+    total: number;
+    active: number;
+    pending: number;
+    impressions: number;
+    clicks: number;
+    ctr: number;
+  }>;
+}
+
+export async function fetchAdminPromotions(params?: {
+  status?: PromotionStatusValue | "ALL";
+  targetType?: PromotionTargetTypeValue | "ALL";
+  q?: string;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.status && params.status !== "ALL") sp.set("status", params.status);
+  if (params?.targetType && params.targetType !== "ALL") sp.set("targetType", params.targetType);
+  if (params?.q?.trim()) sp.set("q", params.q.trim());
+  const qs = sp.toString();
+  const res = await fetch(`/api/admin/promotions${qs ? `?${qs}` : ""}`, {
+    cache: "no-store",
+  });
   return parseApiResponse<{
-    summary: {
-      totalPromotions: number;
-      activePromotions: number;
-      totalImpressions: number;
-      totalClicks: number;
-      totalRedemptions: number;
-    };
+    summary: AdminPromotionsSummary;
+    packages: AdminPromotionPackageRecord[];
     promotions: AdminPromotionRecord[];
+    payments: AdminPromotionPaymentRecord[];
   }>(res, "Failed to load promotions");
 }
 
 export async function createAdminPromotion(payload: {
   title: string;
-  description?: string;
+  description?: string | null;
   code?: string | null;
   type: PromotionTypeValue;
   status: PromotionStatusValue;
   targetScope: string;
   placement: string;
+  placementScope?: PromotionPlacementValue;
+  packageId?: string | null;
+  targetType?: PromotionTargetTypeValue | null;
+  targetId?: string | null;
+  durationDays?: number;
+  priorityScore?: number;
   discountPct?: number | null;
   endsAt?: string | null;
 }) {
@@ -500,7 +662,20 @@ export async function createAdminPromotion(payload: {
 
 export async function updateAdminPromotion(
   id: string,
-  payload: { status?: PromotionStatusValue; title?: string }
+  payload: {
+    action?: "approve" | "reject" | "pause" | "resume" | "expire" | "update";
+    status?: PromotionStatusValue;
+    title?: string;
+    description?: string | null;
+    placement?: string;
+    placementScope?: PromotionPlacementValue;
+    priorityScore?: number;
+    isFeaturedPlacement?: boolean;
+    targetScope?: string;
+    endsAt?: string | null;
+    rejectionReason?: string | null;
+    eligibilityNotes?: string | null;
+  }
 ) {
   const res = await fetch(`/api/admin/promotions/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -515,6 +690,81 @@ export async function deleteAdminPromotion(id: string) {
     method: "DELETE",
   });
   return parseApiResponse<{ deleted: boolean; id: string }>(res, "Failed to delete promotion");
+}
+
+export async function createAdminPromotionPackage(payload: {
+  name: string;
+  tagline?: string | null;
+  description?: string | null;
+  priceNpr: number;
+  durationDays: number;
+  priorityWeight: number;
+  defaultPlacement: PromotionPlacementValue;
+  supportedContentTypes: PromotionTargetTypeValue[];
+  badgeLabel: string;
+  features: string[];
+  isActive: boolean;
+  sortOrder?: number;
+}) {
+  const res = await fetch("/api/admin/promotions/packages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminPromotionPackageRecord>(res, "Failed to create package");
+}
+
+export async function updateAdminPromotionPackage(
+  id: string,
+  payload: Partial<{
+    name: string;
+    tagline: string | null;
+    description: string | null;
+    priceNpr: number;
+    durationDays: number;
+    priorityWeight: number;
+    defaultPlacement: PromotionPlacementValue;
+    supportedContentTypes: PromotionTargetTypeValue[];
+    badgeLabel: string;
+    features: string[];
+    isActive: boolean;
+    sortOrder: number;
+  }>
+) {
+  const res = await fetch(`/api/admin/promotions/packages/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminPromotionPackageRecord>(res, "Failed to update package");
+}
+
+export async function deleteAdminPromotionPackage(id: string) {
+  const res = await fetch(`/api/admin/promotions/packages/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  return parseApiResponse<{ deleted?: boolean; archived?: boolean }>(
+    res,
+    "Failed to delete package"
+  );
+}
+
+export async function verifyAdminPromotionPayment(paymentId: string) {
+  const res = await fetch(
+    `/api/admin/promotions/payments/${encodeURIComponent(paymentId)}/verify`,
+    {
+      method: "POST",
+    }
+  );
+  return parseApiResponse<{
+    payment: AdminPromotionPaymentRecord;
+    lookup: {
+      pidx: string;
+      status: string;
+      total_amount: number;
+      transaction_id?: string | null;
+    };
+  }>(res, "Failed to verify Khalti payment");
 }
 
 export async function fetchAdminReports(status?: ModerationReportStatus) {

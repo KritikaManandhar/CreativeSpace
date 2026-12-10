@@ -51,6 +51,10 @@ export interface ExploreProjectItem {
   commentsCount?: number;
   versionTag?: string;
   isFeatured?: boolean;
+  isPromoted?: boolean;
+  promotionId?: string;
+  promotionBadge?: string;
+  promotionPriority?: number;
   creator: {
     id?: string;
     username: string;
@@ -91,6 +95,10 @@ export interface ExploreServiceItem {
   creatorUsername: string;
   creatorDisplayName: string;
   creatorAvatarUrl?: string | null;
+  isPromoted?: boolean;
+  promotionId?: string;
+  promotionBadge?: string;
+  promotionPriority?: number;
 }
 
 export interface ExploreIdeaRoleItem {
@@ -118,6 +126,10 @@ export interface ExploreIdeaItem {
   roles?: ExploreIdeaRoleItem[];
   rolesCount?: number;
   openRolesCount?: number;
+  isPromoted?: boolean;
+  promotionId?: string;
+  promotionBadge?: string;
+  promotionPriority?: number;
   tags?: string[];
   creator: {
     id?: string;

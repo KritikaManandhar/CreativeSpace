@@ -2,6 +2,7 @@ import { BookingStatus, Prisma, PromotionStatus, ReportStatus, ReportTargetType 
 import { getCurrentUser, isAuthoritativeAdmin, type AuthenticatedSessionUser } from "@/lib/auth";
 import { apiError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { syncExpiredPromotions } from "@/lib/promotions";
 
 export const ACTIVE_BOOKING_STATUSES: BookingStatus[] = [
   BookingStatus.PendingReview,
@@ -262,6 +263,7 @@ async function enrichReportsWithTargetContext<
 }
 
 export async function getAdminOverviewPayload(range: OverviewChartRange = "6m") {
+  await syncExpiredPromotions().catch(() => {});
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);

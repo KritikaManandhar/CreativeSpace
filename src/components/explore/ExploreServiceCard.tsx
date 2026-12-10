@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowUpRight, Briefcase, Clock } from "lucide-react";
+import { ArrowUpRight, Briefcase, Clock, Sparkles } from "lucide-react";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { deriveInitials } from "@/data/mockProfiles";
 import { sanitizeExploreImageUrl, type ExploreServiceItem } from "./exploreTypes";
@@ -39,6 +39,14 @@ export function getExploreAvailabilityStyle(
 }
 
 export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
+  const trackPromoClick = () => {
+    if (!service.promotionId) return;
+    fetch(`/api/promotions/${encodeURIComponent(service.promotionId)}/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metric: "click" }),
+    }).catch(() => {});
+  };
   const [imageError, setImageError] = useState(false);
   const safeCoverUrl = !imageError ? sanitizeExploreImageUrl(service.coverUrl) : null;
   const serviceDetailHref = `/profile/${encodeURIComponent(service.creatorUsername)}?tab=services`;
@@ -47,7 +55,7 @@ export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
   const availability = getExploreAvailabilityStyle(service.availabilityStatus);
 
   return (
-    <article className="group flex flex-col justify-between rounded-[16px] border border-[#203B35]/12 bg-[#FAF8F3] p-3.5 transition-all duration-300 hover:border-[#203B35]/25 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)]">
+    <article className={`group flex flex-col justify-between rounded-[16px] border p-3.5 transition-all duration-300 hover:shadow-[0_18px_42px_-26px_rgba(32,59,53,0.28)] ${service.isPromoted ? "border-[#9DB5A5] bg-[#FAF8F3] ring-1 ring-[#9DB5A5]/45 hover:border-[#203B35]/40" : "border-[#203B35]/12 bg-[#FAF8F3] hover:border-[#203B35]/25"}`}>
       <div>
         {/* Cover Thumbnail / Atelier Plate */}
         <Link
@@ -74,6 +82,14 @@ export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
                 Studio Service
               </p>
             </div>
+          )}
+
+          {/* Promoted Badge */}
+          {service.isPromoted && (
+            <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-[#203B35] px-2.5 py-0.5 text-[10px] font-medium text-[#F6F3EB] shadow-sm">
+              <Sparkles className="h-2.5 w-2.5 text-[#9DB5A5]" />
+              <span>{service.promotionBadge || "Promoted"}</span>
+            </span>
           )}
 
           {/* Top-Left Category Tag */}
@@ -159,6 +175,7 @@ export function ExploreServiceCard({ service }: ExploreServiceCardProps) {
 
         <Link
           href={serviceDetailHref}
+          onClick={trackPromoClick}
           className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-4 py-2.5 text-[13px] font-medium text-[#203B35] hover:bg-[#203B35] hover:text-[#F6F3EB] hover:border-[#203B35] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]/40"
         >
           <span>View Service Details</span>
