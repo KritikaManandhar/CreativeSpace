@@ -124,7 +124,7 @@ async function loadPublicProfilePortfolio(
           createdAt: true,
           _count: {
             select: {
-              createdProjects: { where: { visibility: Visibility.Public } },
+              createdProjects: { where: { visibility: Visibility.Public, isRemoved: false } },
               followers: true,
               following: true,
             },
@@ -196,6 +196,7 @@ async function loadPublicProfilePortfolio(
         where: {
           creatorId: user.id,
           visibility: Visibility.Public,
+          isRemoved: false,
         },
         include: {
           portfolioProjects: {
@@ -270,6 +271,7 @@ async function loadPublicProfilePortfolio(
       prisma.idea.findMany({
         where: {
           ownerId: user.id,
+          isRemoved: false,
           ...(isOwner
             ? {}
             : {
@@ -323,6 +325,7 @@ async function loadPublicProfilePortfolio(
         where: {
           creatorId: user.id,
           isActive: true,
+          isRemoved: false,
         },
         orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
       }),

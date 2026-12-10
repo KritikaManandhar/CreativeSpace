@@ -311,9 +311,14 @@ model Project {
   category    String
   status      ProjectStatus @default(Idea)
   visibility  Visibility    @default(Private)
-  metadata    Json          @default("{}")
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  metadata      Json          @default("{}")
+  isRemoved     Boolean       @default(false)
+  removedAt     DateTime?     @db.Timestamptz(3)
+  removedReason String?
+  removedById   String?
+  restoredAt    DateTime?     @db.Timestamptz(3)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
   collaborators     ProjectCollaborator[]
   assets            Asset[]
@@ -330,6 +335,7 @@ model Project {
   @@index([creatorId])
   @@index([category])
   @@index([visibility])
+  @@index([isRemoved])
   @@map("projects")
 }
 
@@ -566,9 +572,12 @@ model ProjectTag {
 }
 
 model Category {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  createdAt DateTime @default(now())
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 
   @@map("categories")
 }
@@ -655,9 +664,15 @@ model CreatorService {
   revisionsIncluded  String   @default("2 revisions included")
   deliverables       Json     @default("[]")
   availabilitySlots  Json     @default("[]")
-  isActive           Boolean  @default(true)
-  createdAt          DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  isActive           Boolean   @default(true)
+  publishedAt        DateTime? @db.Timestamptz(3)
+  isRemoved          Boolean   @default(false)
+  removedAt          DateTime? @db.Timestamptz(3)
+  removedReason      String?
+  removedById        String?
+  restoredAt         DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
   bookings              Booking[]
   availabilityTemplates CreatorAvailabilityTemplate[]
@@ -665,6 +680,7 @@ model CreatorService {
 
   @@unique([id, creatorId])
   @@index([creatorId, isActive])
+  @@index([isRemoved])
   @@map("creator_services")
 }
 
@@ -988,6 +1004,12 @@ model Idea {
   supportingMedia Json       @default("[]")
   guidelines      String?    @db.Text
   status          IdeaStatus @default(Draft)
+  publishedAt     DateTime?  @db.Timestamptz(3)
+  isRemoved       Boolean    @default(false)
+  removedAt       DateTime?  @db.Timestamptz(3)
+  removedReason   String?
+  removedById     String?
+  restoredAt      DateTime?  @db.Timestamptz(3)
   createdAt       DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
 
@@ -1004,6 +1026,7 @@ model Idea {
   @@index([status])
   @@index([category])
   @@index([status, category])
+  @@index([isRemoved])
   @@map("ideas")
 }
 

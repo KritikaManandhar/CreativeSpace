@@ -219,7 +219,7 @@ async function enrichReportsWithTargetContext<
     contextMap.set(`${ReportTargetType.Comment}:${c.id}`, {
       targetTitle: `"${snippet}"`,
       targetSubtitle: `Comment on ${c.project?.title || "project"} by @${c.author?.username || "user"}`,
-      targetHref: c.projectId ? `/projects/${c.projectId}` : "/admin/moderation",
+      targetHref: c.projectId ? `/projects/${c.projectId}` : "/admin/content",
     });
   }
   for (const i of ideas) {
@@ -247,7 +247,7 @@ async function enrichReportsWithTargetContext<
     contextMap.set(`${ReportTargetType.Booking}:${b.id}`, {
       targetTitle: b.projectTitle || b.service?.title || "Service Booking",
       targetSubtitle: `Booking by @${b.client?.username || "client"}`,
-      targetHref: "/admin/bookings",
+      targetHref: null,
     });
   }
 
@@ -257,7 +257,7 @@ async function enrichReportsWithTargetContext<
       ...r,
       targetTitle: ctx?.targetTitle ?? `${r.targetType} #${r.targetId.slice(0, 8)}`,
       targetSubtitle: ctx?.targetSubtitle ?? "Reported item",
-      targetHref: ctx?.targetHref ?? "/admin/moderation",
+      targetHref: ctx?.targetHref ?? "/admin/content",
     };
   });
 }

@@ -45,7 +45,80 @@ export interface AdminReportRecord {
 export interface AdminCategoryRecord {
   id: string;
   name: string;
+  description?: string | null;
+  isActive: boolean;
   createdAt?: string;
+  updatedAt?: string;
+  usageCount?: {
+    ideas: number;
+    projects: number;
+    services: number;
+    total: number;
+  };
+}
+
+export type AdminContentType = "Idea" | "Project" | "Service";
+export type AdminContentVisibility = "Public" | "Private" | "CollaboratorsOnly";
+
+export interface AdminContentItem {
+  id: string;
+  contentType: AdminContentType;
+  title: string;
+  description?: string | null;
+  category: string;
+  coverImage?: string | null;
+  visibility: AdminContentVisibility;
+  status: string;
+  isRemoved: boolean;
+  removedAt?: string | null;
+  removedReason?: string | null;
+  removedById?: string | null;
+  restoredAt?: string | null;
+  createdAt: string;
+  publishedAt?: string | null;
+  updatedAt: string;
+  owner: {
+    id: string;
+    username: string;
+    displayName: string;
+    email?: string | null;
+    avatarUrl?: string | null;
+    isSuspended: boolean;
+  };
+  publicHref: string;
+  openReportsCount: number;
+  totalReportsCount: number;
+  metrics: {
+    primaryLabel: string;
+    primaryValue: number | string;
+    secondaryLabel: string;
+    secondaryValue: number | string;
+  };
+}
+
+export interface AdminContentSummary {
+  totalIdeas: number;
+  activeIdeas: number;
+  removedIdeas: number;
+  totalProjects: number;
+  publicProjects: number;
+  removedProjects: number;
+  totalServices: number;
+  activeServices: number;
+  removedServices: number;
+  totalRemoved: number;
+  openContentReports: number;
+}
+
+export interface AdminContentDetailPayload {
+  item: AdminContentItem & {
+    objectives?: string | null;
+    guidelines?: string | null;
+    owner: AdminContentItem["owner"] & { createdAt?: string };
+    details?: Record<string, any>;
+  };
+  reports: AdminReportRecord[];
+  moderationHistory: AdminActivityRecord[];
 }
 
 export interface AdminDashboardSnapshot {
@@ -559,35 +632,59 @@ export async function deleteAdminUser(userId: string, reason: string) {
   );
 }
 
-export async function fetchAdminContent(q?: string) {
+export async function fetchAdminContent(params?: {
+  q?: string;
+  type?: "ALL" | AdminContentType;
+  visibility?: "ALL" | AdminContentVisibility;
+  status?: string;
+  category?: string;
+}) {
   const sp = new URLSearchParams();
-  if (q) sp.set("q", q);
+  if (params?.q) sp.set("q", params.q);
+  if (params?.type && params.type !== "ALL") sp.set("type", params.type);
+  if (params?.visibility && params.visibility !== "ALL") sp.set("visibility", params.visibility);
+  if (params?.status && params.status !== "ALL") sp.set("status", params.status);
+  if (params?.category && params.category !== "ALL") sp.set("category", params.category);
+
   const res = await fetch(`/api/admin/content?${sp.toString()}`, { cache: "no-store" });
   return parseApiResponse<{
-    summary: {
-      totalIdeas: number;
-      totalProjects: number;
-      totalServices: number;
-    };
+    summary: AdminContentSummary;
+    items: AdminContentItem[];
     ideas: any[];
     projects: any[];
     services: any[];
+    moderationHistory: AdminActivityRecord[];
   }>(res, "Failed to load platform content");
 }
 
-export async function fetchAdminBookings(status: "all" | "active" | "completed" | "closed" = "all") {
-  const res = await fetch(`/api/admin/bookings?status=${encodeURIComponent(status)}`, {
-    cache: "no-store",
+export async function fetchAdminContentDetail(
+  type: AdminContentType,
+  id: string
+): Promise<AdminContentDetailPayload> {
+  const res = await fetch(
+    `/api/admin/content/${encodeURIComponent(type.toLowerCase())}/${encodeURIComponent(id)}`,
+    { cache: "no-store" }
+  );
+  return parseApiResponse<AdminContentDetailPayload>(res, "Failed to load content details");
+}
+
+export async function moderateAdminContent(payload: {
+  targetType: AdminContentType;
+  targetId: string;
+  action: "remove" | "restore";
+  reason?: string;
+  resolveOpenReports?: boolean;
+}) {
+  const res = await fetch("/api/admin/content", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
   return parseApiResponse<{
-    summary: {
-      totalBookings: number;
-      activeBookings: number;
-      completedBookings: number;
-      closedBookings: number;
-    };
-    bookings: AdminBookingRecord[];
-  }>(res, "Failed to load platform bookings");
+    targetType: AdminContentType;
+    targetId: string;
+    isRemoved: boolean;
+  }>(res, payload.action === "remove" ? "Failed to remove content" : "Failed to restore content");
 }
 
 export interface AdminPromotionsSummary {
@@ -786,13 +883,50 @@ export async function resolveAdminReport(
   return parseApiResponse<AdminReportRecord>(res, "Failed to update report status");
 }
 
-export async function createAdminCategory(name: string): Promise<AdminCategoryRecord> {
+export async function fetchAdminCategories(): Promise<AdminCategoryRecord[]> {
+  const res = await fetch("/api/admin/categories", { cache: "no-store" });
+  return parseApiResponse<AdminCategoryRecord[]>(res, "Failed to load categories");
+}
+
+export async function createAdminCategory(payload: {
+  name: string;
+  description?: string | null;
+  isActive?: boolean;
+}): Promise<AdminCategoryRecord> {
   const res = await fetch("/api/admin/categories", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: name.trim() }),
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      description: payload.description?.trim() || null,
+      isActive: payload.isActive ?? true,
+    }),
   });
   return parseApiResponse<AdminCategoryRecord>(res, "Failed to create category");
+}
+
+export async function updateAdminCategory(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string | null;
+    isActive?: boolean;
+    syncContentCategories?: boolean;
+  }
+): Promise<AdminCategoryRecord> {
+  const res = await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<AdminCategoryRecord>(res, "Failed to update category");
+}
+
+export async function deleteAdminCategory(id: string): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  return parseApiResponse<{ deleted: boolean; id: string }>(res, "Failed to delete category");
 }
 
 export async function fetchAdminActivities(limit: number = 50) {

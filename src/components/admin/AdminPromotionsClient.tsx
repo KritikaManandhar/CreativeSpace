@@ -47,7 +47,7 @@ import {
 } from "@/lib/features/admin";
 
 type AdminPromoTab = "campaigns" | "packages" | "payments" | "analytics";
-type StatusFilterOption = "ALL" | "Pending" | "Active" | "Expired" | "Rejected" | "Paused";
+type StatusFilterOption = "ALL" | "Active" | "Expired" | "Paused";
 type TargetTypeFilter = "ALL" | PromotionTargetTypeValue;
 
 const EMPTY_SUMMARY: AdminPromotionsSummary = {
@@ -673,7 +673,7 @@ export function AdminPromotionsClient() {
           {/* Filter Controls */}
           <div className="rounded-3xl border border-[#203B35]/12 bg-[#FAF8F3] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(["ALL", "Pending", "Active", "Expired", "Rejected", "Paused"] as const).map(
+              {(["ALL", "Active", "Expired", "Paused"] as const).map(
                 (st) => {
                   const active = statusFilter === st;
                   return (

@@ -93,6 +93,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return apiError("NOT_FOUND", "Idea not found", 404);
     }
 
+    if (idea.isRemoved && user?.role !== "ADMIN") {
+      return apiError("NOT_FOUND", "This idea has been removed for violating platform policies", 404);
+    }
+
     // Draft Ideas must remain private to their owner (IDEA requirement)
     if (!canUserViewIdea(idea, user?.id)) {
       return apiError("FORBIDDEN", "Draft ideas are private to the creator", 403);

@@ -6,12 +6,10 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   ArrowUpRight,
-  CalendarCheck,
   Layers,
   LayoutDashboard,
   LogOut,
   Megaphone,
-  ShieldAlert,
   Users,
 } from "lucide-react";
 import { signOut } from "@/components/providers/AuthProvider";
@@ -39,8 +37,6 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/content", label: "Content", icon: Layers },
-  { href: "/admin/bookings", label: "Bookings", icon: CalendarCheck },
-  { href: "/admin/moderation", label: "Moderation", icon: ShieldAlert },
   { href: "/admin/promotions", label: "Promotions", icon: Megaphone },
   { href: "/admin/activity", label: "Admin Activity", icon: Activity },
 ];

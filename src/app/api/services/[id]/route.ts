@@ -35,8 +35,12 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
       return apiError("NOT_FOUND", "Service not found", 404);
     }
 
+    if (service.isRemoved && user?.role !== "ADMIN") {
+      return apiError("NOT_FOUND", "This service has been removed for violating platform policies", 404);
+    }
+
     const isOwner = Boolean(user && user.id === service.creatorId);
-    if (!service.isActive && !isOwner) {
+    if (!service.isActive && !isOwner && user?.role !== "ADMIN") {
       return apiError("NOT_FOUND", "Service not found", 404);
     }
 

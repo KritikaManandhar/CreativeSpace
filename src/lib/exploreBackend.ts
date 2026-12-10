@@ -99,7 +99,7 @@ export async function getExploreInitialData(
       getActivePromotionsMap(promotionPlacement).catch(() => new Map()),
       // 01. Projects: Public projects with full profile card & detail modal media
       prisma.project.findMany({
-        where: { visibility: Visibility.Public },
+        where: { visibility: Visibility.Public, isRemoved: false },
         include: {
           creator: {
             select: {
@@ -195,10 +195,10 @@ export async function getExploreInitialData(
           createdAt: true,
           _count: {
             select: {
-              createdProjects: { where: { visibility: Visibility.Public } },
+              createdProjects: { where: { visibility: Visibility.Public, isRemoved: false } },
               followers: true,
-              creatorServices: { where: { isActive: true } },
-              createdIdeas: { where: { status: { not: IdeaStatus.Draft } } },
+              creatorServices: { where: { isActive: true, isRemoved: false } },
+              createdIdeas: { where: { status: { not: IdeaStatus.Draft }, isRemoved: false } },
             },
           },
         },
@@ -208,7 +208,7 @@ export async function getExploreInitialData(
 
       // 03. Services: Active atelier creator services
       prisma.creatorService.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isRemoved: false },
         include: {
           creator: {
             select: {
@@ -226,6 +226,7 @@ export async function getExploreInitialData(
       // 04. Ideas: Collaborative ideas open for team inquiry / recruitment
       prisma.idea.findMany({
         where: {
+          isRemoved: false,
           status: {
             in: [
               IdeaStatus.Recruiting,

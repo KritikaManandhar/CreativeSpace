@@ -311,7 +311,7 @@ export function AdminOverviewClient() {
             />
           ),
           icon: BookOpen,
-          href: "/admin/bookings",
+          href: "#bookings-overview",
           accent: "bg-[#9DB5A5]/25 text-[#203B35]",
         },
         {
@@ -432,12 +432,6 @@ export function AdminOverviewClient() {
             >
               Jump to Queue
             </a>
-            <Link
-              href="/admin/moderation"
-              className="rounded-full border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-1.5 text-[12px] font-medium text-[#203B35] hover:bg-[#EFECE2] transition-colors"
-            >
-              Full Console
-            </Link>
           </div>
         </section>
       ) : null}
@@ -532,8 +526,8 @@ export function AdminOverviewClient() {
             </button>
 
             {/* Active Bookings */}
-            <Link
-              href="/admin/bookings"
+            <a
+              href="#bookings-overview"
               className="group rounded-2xl border border-[#203B35]/12 bg-[#FAF8F3] p-5 hover:border-[#203B35]/28 transition-all flex flex-col justify-between gap-3"
             >
               <div className="flex items-center justify-between gap-2">
@@ -563,7 +557,7 @@ export function AdminOverviewClient() {
                 </div>
                 <ArrowRight className="w-4 h-4 text-[#5D635F] group-hover:translate-x-0.5 transition-transform shrink-0" />
               </div>
-            </Link>
+            </a>
           </div>
         </section>
       ) : null}
@@ -800,10 +794,10 @@ export function AdminOverviewClient() {
               <h2 className="font-serif text-2xl text-[#203B35]">Pending Reports</h2>
             </div>
             <Link
-              href="/admin/moderation"
+              href="/admin/content"
               className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#203B35] hover:underline"
             >
-              Moderation <ArrowRight className="w-3.5 h-3.5" />
+              Content Moderation <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
@@ -894,7 +888,10 @@ export function AdminOverviewClient() {
 
       {/* Bookings & Promotions Split */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-6 rounded-3xl border border-[#203B35]/12 bg-[#FAF8F3] p-5 sm:p-6 shadow-[0_2px_10px_rgba(32,59,53,0.04)]">
+        <div
+          id="bookings-overview"
+          className="xl:col-span-6 rounded-3xl border border-[#203B35]/12 bg-[#FAF8F3] p-5 sm:p-6 shadow-[0_2px_10px_rgba(32,59,53,0.04)]"
+        >
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5D635F]">
@@ -902,12 +899,6 @@ export function AdminOverviewClient() {
               </p>
               <h2 className="font-serif text-2xl text-[#203B35]">Active & Completed Bookings</h2>
             </div>
-            <Link
-              href="/admin/bookings"
-              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#203B35] hover:underline"
-            >
-              Manage Bookings <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
           </div>
 
           <div className="space-y-3">

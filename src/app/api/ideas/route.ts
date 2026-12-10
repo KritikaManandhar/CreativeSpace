@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
         where.status = statusParam;
       }
     } else {
+      where.isRemoved = false;
       // General discovery:
       // Draft Ideas must NEVER appear in public discovery.
       // If status filter is passed, make sure it is not Draft (unless user owns it, but this is public discovery).
@@ -308,6 +309,7 @@ export async function POST(req: NextRequest) {
           supportingMedia: validated.supportingMedia ?? [],
           guidelines: validated.guidelines ?? null,
           status: validated.status,
+          publishedAt: validated.status !== IdeaStatus.Draft ? new Date() : null,
           roles: {
             create: uniqueRoles.map((r) => ({
               title: r.title,

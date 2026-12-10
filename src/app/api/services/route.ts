@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
       );
       if (!(includeUnpublished && (viewingOwnById || viewingOwnByUsername))) {
         where.isActive = true;
+        where.isRemoved = false;
       }
     }
 
@@ -163,6 +164,7 @@ export async function POST(req: NextRequest) {
         deliverables: parsed.deliverables,
         availabilitySlots: parsed.availabilitySlots,
         isActive,
+        publishedAt: isActive ? new Date() : null,
       },
       include: {
         creator: { select: USER_PUBLIC_SELECT },

@@ -123,6 +123,13 @@ export async function authorize(
 
   // 1. Viewing Project
   if (action === "view_project") {
+    if (project.isRemoved) {
+      throw new AppError(
+        "NOT_FOUND",
+        "This project has been removed for violating platform policies",
+        404
+      );
+    }
     if (project.visibility === Visibility.Public) {
       return { authorized: true, role, project };
     }

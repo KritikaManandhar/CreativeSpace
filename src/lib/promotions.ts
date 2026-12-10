@@ -179,6 +179,7 @@ export async function evaluatePromotionEligibility(params: {
         creatorId: true,
         visibility: true,
         status: true,
+        isRemoved: true,
       },
     });
     targetTitle = project?.title ?? null;
@@ -186,7 +187,7 @@ export async function evaluatePromotionEligibility(params: {
     targetHref = project ? `/projects/${encodeURIComponent(project.id)}` : null;
 
     const ownerMatch = Boolean(project && (!params.creatorId || project.creatorId === params.creatorId));
-    const isPublic = project?.visibility === Visibility.Public;
+    const isPublic = project?.visibility === Visibility.Public && !project?.isRemoved;
 
     checks.push({
       key: "content_exists",
@@ -203,7 +204,9 @@ export async function evaluatePromotionEligibility(params: {
       label: "Public Visibility",
       passed: isPublic,
       detail: project
-        ? isPublic
+        ? project.isRemoved
+          ? "Project was removed by moderation"
+          : isPublic
           ? "Project is Public and discoverable"
           : `Project visibility is ${project.visibility} (must be Public)`
         : "Unavailable",
@@ -216,6 +219,7 @@ export async function evaluatePromotionEligibility(params: {
         title: true,
         ownerId: true,
         status: true,
+        isRemoved: true,
       },
     });
     targetTitle = idea?.title ?? null;
@@ -224,7 +228,7 @@ export async function evaluatePromotionEligibility(params: {
 
     const ownerMatch = Boolean(idea && (!params.creatorId || idea.ownerId === params.creatorId));
     const isPublished = Boolean(
-      idea && idea.status !== IdeaStatus.Draft && idea.status !== IdeaStatus.Archived
+      idea && !idea.isRemoved && idea.status !== IdeaStatus.Draft && idea.status !== IdeaStatus.Archived
     );
 
     checks.push({
@@ -242,7 +246,9 @@ export async function evaluatePromotionEligibility(params: {
       label: "Recruiting / Open Status",
       passed: isPublished,
       detail: idea
-        ? isPublished
+        ? idea.isRemoved
+          ? "Idea was removed by moderation"
+          : isPublished
           ? `Idea status is ${idea.status}`
           : `Idea status is ${idea.status} (must not be Draft or Archived)`
         : "Unavailable",
@@ -255,6 +261,7 @@ export async function evaluatePromotionEligibility(params: {
         title: true,
         creatorId: true,
         isActive: true,
+        isRemoved: true,
       },
     });
     targetTitle = service?.title ?? null;
@@ -264,7 +271,7 @@ export async function evaluatePromotionEligibility(params: {
       : null;
 
     const ownerMatch = Boolean(service && (!params.creatorId || service.creatorId === params.creatorId));
-    const isActive = Boolean(service?.isActive);
+    const isActive = Boolean(service?.isActive && !service?.isRemoved);
 
     checks.push({
       key: "content_exists",
@@ -419,7 +426,7 @@ export async function getHomePromotedSpotlights(
   const [projects, ideas, services] = await Promise.all([
     projectIds.length > 0
       ? prisma.project.findMany({
-          where: { id: { in: projectIds }, visibility: Visibility.Public },
+          where: { id: { in: projectIds }, visibility: Visibility.Public, isRemoved: false },
           include: {
             creator: {
               select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -440,6 +447,7 @@ export async function getHomePromotedSpotlights(
       ? prisma.idea.findMany({
           where: {
             id: { in: ideaIds },
+            isRemoved: false,
             status: { in: [IdeaStatus.Recruiting, IdeaStatus.InProgress, IdeaStatus.Completed] },
           },
           include: {
@@ -454,7 +462,7 @@ export async function getHomePromotedSpotlights(
       : Promise.resolve([]),
     serviceIds.length > 0
       ? prisma.creatorService.findMany({
-          where: { id: { in: serviceIds }, isActive: true },
+          where: { id: { in: serviceIds }, isActive: true, isRemoved: false },
           include: {
             creator: {
               select: { id: true, username: true, displayName: true, avatarUrl: true },
