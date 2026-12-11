@@ -125,7 +125,6 @@ export function CreateProjectModal({
   const [description, setDescription] = useState("");
   const [coverUrl, setCoverUrl] = useState("");
   const [coverAlt, setCoverAlt] = useState("");
-  const [versionTag, setVersionTag] = useState("v1.0 · Initial Release");
 
   // Project Overview
   const [fullDescription, setFullDescription] = useState("");
@@ -157,8 +156,6 @@ export function CreateProjectModal({
   const [style, setStyle] = useState("");
   const [duration, setDuration] = useState("");
   const [completionDate, setCompletionDate] = useState("");
-  const [canvasDimensions, setCanvasDimensions] = useState("");
-  const [colorProfile, setColorProfile] = useState("Display P3");
 
   // External Project Link
   const [externalUrl, setExternalUrl] = useState("");
@@ -197,7 +194,6 @@ export function CreateProjectModal({
           : ""
       );
       setCoverAlt(initialProject.coverAlt || initialProject.title || "");
-      setVersionTag(initialProject.versionTag || "v1.0 · Initial Release");
       setCoverAssetId(
         typeof meta.coverAssetId === "string"
           ? meta.coverAssetId
@@ -238,12 +234,6 @@ export function CreateProjectModal({
       setDuration(initialProject.duration || (meta.duration as string) || "");
       setCompletionDate(
         initialProject.completionDate || (meta.completionDate as string) || ""
-      );
-      setCanvasDimensions(
-        initialProject.canvasDimensions || (meta.canvasDimensions as string) || ""
-      );
-      setColorProfile(
-        initialProject.colorProfile || (meta.colorProfile as string) || "Display P3"
       );
 
       setExternalUrl(
@@ -292,7 +282,6 @@ export function CreateProjectModal({
       setDescription("");
       setCoverUrl("");
       setCoverAlt("");
-      setVersionTag("v1.0 · Initial Spark");
       setFullDescription("");
       setBackground("");
       setObjectives("");
@@ -305,8 +294,6 @@ export function CreateProjectModal({
       setStyle("");
       setDuration("");
       setCompletionDate("");
-      setCanvasDimensions("");
-      setColorProfile("");
       setCoverAssetId(undefined);
       setExternalUrl("");
       setExternalUrlLabel("");
@@ -614,7 +601,7 @@ export function CreateProjectModal({
       title: title.trim(),
       discipline,
       description: description.trim() || "New project created in workspace.",
-      versionTag: versionTag.trim() || "v1.0",
+      versionTag: initialProject?.versionTag || "v1.0",
       status,
       featured: initialProject?.featured || false,
       coverUrl: coverUrl.trim(),
@@ -647,7 +634,7 @@ export function CreateProjectModal({
       })),
       versions: initialProject?.versions || [
         {
-          version: versionTag.split(" ")[0] || "v1.0",
+          version: "v1.0",
           label: "Initial Spark",
           date: "Today",
           status: isPublished ? "Approved" : "Draft",
@@ -665,8 +652,8 @@ export function CreateProjectModal({
       style: style.trim() || undefined,
       duration: duration.trim() || undefined,
       completionDate: completionDate.trim() || undefined,
-      canvasDimensions: canvasDimensions.trim() || undefined,
-      colorProfile: colorProfile.trim() || undefined,
+      canvasDimensions: initialProject?.canvasDimensions,
+      colorProfile: initialProject?.colorProfile,
       externalUrl: externalUrl.trim() || undefined,
       externalUrlLabel: externalUrlLabel.trim() || undefined,
       youtubeUrl: youtubeUrl.trim() || undefined,
@@ -685,8 +672,6 @@ export function CreateProjectModal({
         style: style.trim() || undefined,
         duration: duration.trim() || undefined,
         completionDate: completionDate.trim() || undefined,
-        canvasDimensions: canvasDimensions.trim() || undefined,
-        colorProfile: colorProfile.trim() || undefined,
         projectUrl: externalUrl.trim() || undefined,
         externalUrl: externalUrl.trim() || undefined,
         externalUrlLabel: externalUrlLabel.trim() || undefined,
@@ -844,36 +829,21 @@ export function CreateProjectModal({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                    Category / Discipline *
-                  </label>
-                  <select
-                    value={discipline}
-                    onChange={(e) => setDiscipline(e.target.value)}
-                    className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  >
-                    {DISCIPLINE_OPTIONS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                    Version Tag
-                  </label>
-                  <input
-                    type="text"
-                    value={versionTag}
-                    onChange={(e) => setVersionTag(e.target.value)}
-                    placeholder="e.g. v2.1 · Exhibition Final"
-                    className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs font-mono text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                  Category / Discipline *
+                </label>
+                <select
+                  value={discipline}
+                  onChange={(e) => setDiscipline(e.target.value)}
+                  className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                >
+                  {DISCIPLINE_OPTIONS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -1641,44 +1611,16 @@ export function CreateProjectModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                    Completion Date
-                  </label>
-                  <input
-                    type="date"
-                    value={completionDate}
-                    onChange={(e) => setCompletionDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                    Canvas Dimensions
-                  </label>
-                  <input
-                    type="text"
-                    value={canvasDimensions}
-                    onChange={(e) => setCanvasDimensions(e.target.value)}
-                    placeholder="e.g. 3840 × 2160 px, A3"
-                    className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#203B35] mb-1">
-                    Color Profile
-                  </label>
-                  <input
-                    type="text"
-                    value={colorProfile}
-                    onChange={(e) => setColorProfile(e.target.value)}
-                    placeholder="e.g. Display P3, sRGB, CMYK"
-                    className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#203B35] mb-1">
+                  Completion Date
+                </label>
+                <input
+                  type="date"
+                  value={completionDate}
+                  onChange={(e) => setCompletionDate(e.target.value)}
+                  className="w-full rounded-xl border border-[#203B35]/20 bg-[#FAF8F3] px-3.5 py-2.5 text-xs text-[#203B35] focus:border-[#203B35] focus:outline-none"
+                />
               </div>
             </div>
           )}

@@ -10,6 +10,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { storageService } from "@/lib/storage";
+import { normalizeUploadcareCdnUrl } from "@/lib/media-embeds";
 
 export const DEFAULT_PROMOTION_PACKAGES = [
   {
@@ -489,10 +490,11 @@ export async function getHomePromotedSpotlights(
         p.assets[0]?.thumbnailPath ||
         p.assets[0]?.storagePath ||
         null;
-      const coverUrl =
+      const rawCoverUrl =
         rawCover && typeof rawCover === "string" && !rawCover.startsWith("http") && !rawCover.startsWith("/")
           ? await storageService.tryGetSignedDownloadUrl(rawCover, 3600).catch(() => null)
           : rawCover;
+      const coverUrl = normalizeUploadcareCdnUrl(rawCoverUrl);
 
       items.push({
         promotionId: meta.promotionId,

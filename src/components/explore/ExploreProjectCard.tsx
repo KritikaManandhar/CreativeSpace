@@ -43,7 +43,7 @@ export function ExploreProjectCard({ project }: ExploreProjectCardProps) {
         {safeCoverUrl ? (
           <Image
             src={safeCoverUrl}
-            unoptimized={safeCoverUrl.startsWith("data:") || safeCoverUrl.startsWith("/api/")}
+            unoptimized
             onError={() => setImageError(true)}
             alt={project.coverAlt || project.title}
             fill

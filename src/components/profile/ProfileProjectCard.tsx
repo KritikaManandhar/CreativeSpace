@@ -13,7 +13,10 @@ import {
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
 import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 import { sanitizeExternalUrl } from "@/lib/features/profile";
-import { resolveProjectPreviewMedia } from "@/lib/media-embeds";
+import {
+  normalizeUploadcareCdnUrl,
+  resolveProjectPreviewMedia,
+} from "@/lib/media-embeds";
 import type { ProjectGalleryAsset } from "@/data/mockProfiles";
 
 export interface ProfileProjectCollaborator {
@@ -79,7 +82,7 @@ export interface ProfileDisplayProject {
 
 export function resolveSafeCardMediaUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl || typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
+  const trimmed = normalizeUploadcareCdnUrl(rawUrl.trim()) || "";
   if (!trimmed) return null;
 
   if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {

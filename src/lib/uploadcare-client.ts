@@ -1,6 +1,10 @@
 "use client";
 
-const DEFAULT_UPLOADCARE_CDN_BASE = "https://ucarecdn.com";
+import {
+  normalizeUploadcareCdnUrl,
+  resolveUploadcareCdnBase,
+} from "@/lib/media-embeds";
+
 const DEFAULT_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 
@@ -33,10 +37,7 @@ interface SignatureApiResponse {
 }
 
 export function getClientUploadcareCdnBase(): string {
-  const raw = process.env.NEXT_PUBLIC_UPLOADCARE_CDN_BASE?.trim();
-  if (!raw) return DEFAULT_UPLOADCARE_CDN_BASE;
-  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  return withProtocol.replace(/\/+$/, "");
+  return resolveUploadcareCdnBase();
 }
 
 export function isUploadcareCdnUrl(rawUrl: string | null | undefined): boolean {
@@ -129,7 +130,7 @@ export async function uploadPublicFileToUploadcare(
   }
 
   const cleanBase = cdnBase.replace(/\/+$/, "");
-  const url = `${cleanBase}/${uuid}/`;
+  const url = normalizeUploadcareCdnUrl(`${cleanBase}/${uuid}/`);
 
   return {
     uuid,

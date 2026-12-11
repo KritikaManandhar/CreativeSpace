@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import Image from "next/image";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -19,8 +18,38 @@ import {
 } from "lucide-react";
 import type { ProfileProjectItem } from "@/data/mockProfiles";
 import { PromoteContentModal } from "@/components/promotions/PromoteContentModal";
+import { resolveSafeCardMediaUrl } from "@/components/profile/ProfileProjectCard";
+import { resolveProjectPreviewMedia } from "@/lib/media-embeds";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function DashboardProjectCover({ project }: { project: ProfileProjectItem }) {
+  const mediaInfo = resolveProjectPreviewMedia(project);
+  const safeCoverUrl = resolveSafeCardMediaUrl(mediaInfo.coverUrl || project.coverUrl);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [safeCoverUrl]);
+
+  if (!safeCoverUrl || imageFailed) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[#EFECE2] text-[#5D635F]">
+        <Sparkles className="h-6 w-6 opacity-45" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={safeCoverUrl}
+      alt={project.coverAlt || project.title}
+      loading="lazy"
+      onError={() => setImageFailed(true)}
+      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+    />
+  );
+}
 
 
 interface MyProjectsSectionProps {
@@ -178,19 +207,7 @@ export function MyProjectsSection({
               >
                 {/* Cover & Top Badges */}
                 <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#EFECE2]">
-                  {project.coverUrl ? (
-                    <Image
-                      src={project.coverUrl}
-                      alt={project.coverAlt || project.title}
-                      fill
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-[#EFECE2] text-[#5D635F]">
-                      <Sparkles className="h-6 w-6 opacity-45" />
-                    </div>
-                  )}
+                  <DashboardProjectCover project={project} />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/20 pointer-events-none" />
 
                   {/* Top badges */}

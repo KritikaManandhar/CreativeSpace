@@ -4,6 +4,7 @@ import type {
   ProfileServiceItem,
   ServiceAvailabilityStatus,
 } from "@/data/mockProfiles";
+import { normalizeUploadcareCdnUrl } from "@/lib/media-embeds";
 
 export type ExploreContentType =
   | "all"
@@ -253,7 +254,7 @@ export function buildUnifiedExploreFeed(
  */
 export function sanitizeExploreImageUrl(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== "string") return null;
-  const trimmed = raw.trim();
+  const trimmed = normalizeUploadcareCdnUrl(raw.trim()) || "";
   if (!trimmed) return null;
 
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {

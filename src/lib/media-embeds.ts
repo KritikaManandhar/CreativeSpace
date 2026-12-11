@@ -7,6 +7,67 @@
  * - Live Website: deployed project URLs and customizable external links.
  */
 
+export const DEFAULT_UPLOADCARE_CDN_BASE = "https://2pgeqowwl7.ucarecd.net";
+
+const UPLOADCARE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolves the active Uploadcare CDN origin, falling back to the project's
+ * Uploadcare subdomain when env configuration is missing or still points at the
+ * legacy generic ucarecdn.com host.
+ */
+export function resolveUploadcareCdnBase(): string {
+  const raw = process.env.NEXT_PUBLIC_UPLOADCARE_CDN_BASE?.trim();
+  if (!raw) return DEFAULT_UPLOADCARE_CDN_BASE;
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return DEFAULT_UPLOADCARE_CDN_BASE;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === "ucarecdn.com" || host === "www.ucarecdn.com") {
+      return DEFAULT_UPLOADCARE_CDN_BASE;
+    }
+    return parsed.origin.replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_UPLOADCARE_CDN_BASE;
+  }
+}
+
+/**
+ * Rewrites legacy generic `ucarecdn.com/<uuid>/...` URLs onto the active
+ * project-specific Uploadcare CDN host so stored and hydrated images resolve reliably.
+ */
+export function normalizeUploadcareCdnUrl(rawUrl: string): string;
+export function normalizeUploadcareCdnUrl(rawUrl: null | undefined): null;
+export function normalizeUploadcareCdnUrl(rawUrl: string | null | undefined): string | null;
+export function normalizeUploadcareCdnUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "ucarecdn.com" && host !== "www.ucarecdn.com") {
+      return trimmed;
+    }
+    const hasUuid = parsed.pathname
+      .split("/")
+      .filter(Boolean)
+      .some((seg) => UPLOADCARE_UUID_REGEX.test(seg));
+    if (!hasUuid) return trimmed;
+    return `${resolveUploadcareCdnBase()}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return trimmed;
+  }
+}
+
 /**
  * Extract YouTube 11-character video ID from varied URL formats:
  * - https://www.youtube.com/watch?v=dQw4w9WgXcQ
@@ -233,7 +294,7 @@ export function resolveProjectPreviewMedia(project: {
       project.galleryAssets.every((a) => a.mediaType === "audio" || !a.mediaType));
 
   // Cover image determination
-  const rawCover = project.coverUrl?.trim() || null;
+  const rawCover = normalizeUploadcareCdnUrl(project.coverUrl?.trim() || null);
   const isDefault = isDefaultPlaceholderCover(rawCover);
   const galleryCoverUrl =
     (Array.isArray(project.galleryAssets)
@@ -251,7 +312,9 @@ export function resolveProjectPreviewMedia(project: {
             !isDefaultPlaceholderCover(a?.mediaUrl || a?.downloadUrl)
         )
       : undefined) || null;
-  const resolvedGalleryCover = galleryCoverUrl?.mediaUrl || galleryCoverUrl?.downloadUrl || null;
+  const resolvedGalleryCover = normalizeUploadcareCdnUrl(
+    galleryCoverUrl?.mediaUrl || galleryCoverUrl?.downloadUrl || null
+  );
 
   let finalCoverUrl: string | null = rawCover;
   let isYouTubeThumbnail = false;

@@ -3,6 +3,7 @@ import type {
   ProfileProjectItem,
   ProfileServiceItem,
 } from "@/data/mockProfiles";
+import { normalizeUploadcareCdnUrl } from "@/lib/media-embeds";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,7 +109,7 @@ export function mapDbProjectToProfileProject(p: any): ProfileProjectItem {
     status: mapDbProjectStatus(p.status),
     versionTag: meta.versionTag || "v1.0",
     featured: Boolean(meta.featured),
-    coverUrl: meta.coverUrl || p.coverUrl || "",
+    coverUrl: normalizeUploadcareCdnUrl(meta.coverUrl || p.coverUrl || "") || "",
     coverAlt: meta.coverAlt || p.title || "Creative project cover",
     tags: Array.isArray(p.tags)
       ? p.tags

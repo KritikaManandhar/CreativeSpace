@@ -7,6 +7,7 @@ import {
   getYouTubeThumbnail,
   isDefaultPlaceholderCover,
   isSoundCloudUrl,
+  normalizeUploadcareCdnUrl,
 } from "@/lib/media-embeds";
 import { storageService } from "@/lib/storage";
 
@@ -75,7 +76,7 @@ export function sanitizePersistedProjectUrl(
 
   if (options.allowExternalHttp) {
     const ext = sanitizeExternalUrl(trimmed);
-    if (ext) return ext;
+    if (ext) return normalizeUploadcareCdnUrl(ext);
   }
 
   if (isSafePublicPreviewUrl(trimmed)) {
@@ -796,6 +797,74 @@ export async function syncProjectShowcaseAssets(
   }
 }
 
+/**
+ * Normalizes, deduplicates, and links project tags inside an existing Prisma transaction
+ * using minimal round trips so remote database transactions do not hit timeout or P2002 errors.
+ */
+export async function syncProjectTags(
+  tx: any,
+  projectId: string,
+  rawTags: string[],
+  options: { replaceExisting?: boolean } = {}
+): Promise<void> {
+  if (options.replaceExisting && typeof tx.projectTag?.deleteMany === "function") {
+    await tx.projectTag.deleteMany({ where: { projectId } });
+  }
+
+  const normalizedTagNames = Array.from(
+    new Set(
+      rawTags
+        .map((raw) => raw.toLowerCase().trim().replace(/[^a-z0-9-_]/g, ""))
+        .filter(Boolean)
+    )
+  );
+
+  if (normalizedTagNames.length === 0) return;
+
+  if (
+    typeof tx.tag?.createMany === "function" &&
+    typeof tx.tag?.findMany === "function" &&
+    typeof tx.projectTag?.createMany === "function"
+  ) {
+    await tx.tag.createMany({
+      data: normalizedTagNames.map((name) => ({ name })),
+      skipDuplicates: true,
+    });
+
+    const tags = await tx.tag.findMany({
+      where: { name: { in: normalizedTagNames } },
+      select: { id: true },
+    });
+
+    if (tags.length > 0) {
+      await tx.projectTag.createMany({
+        data: tags.map((tag: { id: string }) => ({
+          projectId,
+          tagId: tag.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return;
+  }
+
+  // Fallback for lightweight unit-test transaction mocks without createMany/findMany
+  for (const tagName of normalizedTagNames) {
+    const tag = await tx.tag.upsert({
+      where: { name: tagName },
+      create: { name: tagName },
+      update: {},
+    });
+
+    await tx.projectTag.create({
+      data: {
+        projectId,
+        tagId: tag.id,
+      },
+    });
+  }
+}
+
 export function stripStoragePathFromAsset<T extends { storagePath?: unknown }>(asset: T) {
   const { storagePath: _storagePath, ...safeAsset } = asset;
   return safeAsset;
@@ -926,7 +995,18 @@ export async function hydrateProjectMediaForViewer(
             : item.posterUrl || null,
       });
     } else {
-      hydratedGallery.push(item);
+      hydratedGallery.push({
+        ...item,
+        ...(typeof item.mediaUrl === "string"
+          ? { mediaUrl: normalizeUploadcareCdnUrl(item.mediaUrl) }
+          : {}),
+        ...(typeof item.downloadUrl === "string"
+          ? { downloadUrl: normalizeUploadcareCdnUrl(item.downloadUrl) }
+          : {}),
+        ...(typeof item.posterUrl === "string"
+          ? { posterUrl: normalizeUploadcareCdnUrl(item.posterUrl) }
+          : {}),
+      });
     }
   }
 
@@ -949,7 +1029,7 @@ export async function hydrateProjectMediaForViewer(
 
   const rawMetaCover =
     typeof meta.coverUrl === "string" && meta.coverUrl.trim()
-      ? meta.coverUrl.trim()
+      ? normalizeUploadcareCdnUrl(meta.coverUrl.trim())
       : null;
 
   if (!resolvedCoverUrl && rawMetaCover && !isDefaultPlaceholderCover(rawMetaCover)) {

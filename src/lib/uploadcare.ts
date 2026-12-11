@@ -1,26 +1,15 @@
 import { createHmac } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/api-response";
+import { resolveUploadcareCdnBase } from "@/lib/media-embeds";
 
-const DEFAULT_UPLOADCARE_CDN_BASE = "https://ucarecdn.com";
 const UPLOADCARE_UPLOAD_ENDPOINT = "https://upload.uploadcare.com/base/";
 const UPLOADCARE_REST_BASE = "https://api.uploadcare.com";
 const UUID_SEGMENT_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function getUploadcareCdnBase(): string {
-  const raw = process.env.NEXT_PUBLIC_UPLOADCARE_CDN_BASE?.trim();
-  if (!raw) return DEFAULT_UPLOADCARE_CDN_BASE;
-  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  try {
-    const parsed = new URL(withProtocol);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return DEFAULT_UPLOADCARE_CDN_BASE;
-    }
-    return parsed.origin.replace(/\/+$/, "");
-  } catch {
-    return DEFAULT_UPLOADCARE_CDN_BASE;
-  }
+  return resolveUploadcareCdnBase();
 }
 
 export function isUploadcareHostname(hostname: string): boolean {

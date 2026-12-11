@@ -10,6 +10,7 @@ import {
   hydrateProjectMediaForViewer,
   resolveProjectPublicationAndVisibility,
   syncProjectShowcaseAssets,
+  syncProjectTags,
 } from "@/lib/project-backend";
 import {
   ActivityType,
@@ -216,27 +217,11 @@ export async function POST(req: NextRequest) {
 
       // Handle tags if provided
       if (validatedData.tags && validatedData.tags.length > 0) {
-        for (const rawTag of validatedData.tags) {
-          const tagName = rawTag.toLowerCase().trim().replace(/[^a-z0-9-_]/g, "");
-          if (!tagName) continue;
-
-          const tag = await tx.tag.upsert({
-            where: { name: tagName },
-            create: { name: tagName },
-            update: {},
-          });
-
-          await tx.projectTag.create({
-            data: {
-              projectId: newProject.id,
-              tagId: tag.id,
-            },
-          });
-        }
+        await syncProjectTags(tx, newProject.id, validatedData.tags);
       }
 
       return newProject;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     // Return the full created project with relations
     const fullProject = await prisma.project.findUnique({

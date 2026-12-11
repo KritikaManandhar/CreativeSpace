@@ -133,7 +133,7 @@ export function PromotedHomeSpotlight() {
                     {item.coverUrl ? (
                       <Image
                         src={item.coverUrl}
-                        unoptimized={item.coverUrl.startsWith("data:") || item.coverUrl.startsWith("/api/")}
+                        unoptimized
                         alt={item.title}
                         fill
                         sizes="(max-width: 768px) 94vw, 32vw"

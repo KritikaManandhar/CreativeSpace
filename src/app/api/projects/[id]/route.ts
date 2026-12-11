@@ -16,6 +16,7 @@ import {
   hydrateProjectMediaForViewer,
   resolveProjectPublicationAndVisibility,
   syncProjectShowcaseAssets,
+  syncProjectTags,
 } from "@/lib/project-backend";
 import { ActivityType, CollaboratorRole, Visibility } from "@prisma/client";
 
@@ -309,28 +310,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
       // Update tags if provided
       if (validatedData.tags) {
-        await tx.projectTag.deleteMany({ where: { projectId } });
-
-        for (const rawTag of validatedData.tags) {
-          const tagName = rawTag
-            .toLowerCase()
-            .trim()
-            .replace(/[^a-z0-9-_]/g, "");
-          if (!tagName) continue;
-
-          const tag = await tx.tag.upsert({
-            where: { name: tagName },
-            create: { name: tagName },
-            update: {},
-          });
-
-          await tx.projectTag.create({
-            data: {
-              projectId,
-              tagId: tag.id,
-            },
-          });
-        }
+        await syncProjectTags(tx, projectId, validatedData.tags, {
+          replaceExisting: true,
+        });
       }
 
       if (p.visibility === Visibility.Public) {
@@ -342,7 +324,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
 
       return p;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     const fullUpdated = await prisma.project.findUnique({
       where: { id: projectId },
