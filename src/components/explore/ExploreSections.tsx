@@ -139,7 +139,8 @@ interface ExploreFeedCardWrapperProps {
     service: ProfileServiceItem,
     providerName: string,
     providerUsername: string,
-    mode?: "details" | "booking"
+    mode?: "details" | "booking",
+    providerId?: string
   ) => void;
 }
 
@@ -262,7 +263,8 @@ function ExploreFeedCardWrapper({
               service,
               creator.displayName,
               creator.username,
-              mode
+              mode,
+              creator.id
             );
           }}
         />
@@ -283,7 +285,8 @@ interface ExploreUnifiedFeedProps {
     service: ProfileServiceItem,
     providerName: string,
     providerUsername: string,
-    mode?: "details" | "booking"
+    mode?: "details" | "booking",
+    providerId?: string
   ) => void;
 }
 

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { ApplyIdeaModal, RoleDetails } from "./ApplyIdeaModal";
 import { IdeaCard, IdeaCardData } from "./IdeaCard";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 export interface PublicRoleData {
   id: string;
@@ -939,7 +940,7 @@ export function PublicIdeaView({
               </p>
             )}
 
-            <div className="pt-2 border-t border-[#203B35]/10 dark:border-stone-800">
+            <div className="pt-2 border-t border-[#203B35]/10 dark:border-stone-800 flex items-center justify-between gap-2">
               <Link
                 href={`/profile/${idea.owner.username}`}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#203B35] dark:text-[#E5A93C] hover:underline"
@@ -947,6 +948,16 @@ export function PublicIdeaView({
                 <span>View Full Creator Profile</span>
                 <ExternalLink className="h-3 w-3" />
               </Link>
+              {!idea.isOwner && (
+                <ReportCreatorButton
+                  creatorId={idea.owner.id}
+                  creatorUsername={idea.owner.username}
+                  creatorDisplayName={idea.owner.displayName || idea.owner.username}
+                  sourceContext={`Idea card: ${idea.title}`}
+                  variant="pill"
+                  className="!min-h-[32px] !px-3 !py-1 !text-[12px]"
+                />
+              )}
             </div>
           </div>
         </aside>

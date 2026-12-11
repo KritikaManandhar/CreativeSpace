@@ -568,6 +568,7 @@ export function ProfilePageClient({
 
         <ServiceDetailModal
           service={selectedService}
+          providerId={displayedProfile.id}
           providerName={displayedProfile.displayName}
           providerUsername={displayedProfile.username}
           perspective={effectivePerspective}

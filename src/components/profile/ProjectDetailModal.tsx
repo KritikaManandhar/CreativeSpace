@@ -56,6 +56,7 @@ import {
   resolveSafeCardMediaUrl,
   type ProfileDisplayProject,
 } from "./ProfileProjectCard";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ProjectDetailModalProps {
   project: ProfileDisplayProject | null;
@@ -1260,6 +1261,16 @@ export function ProjectDetailModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {perspective === "visitor" && (creator.id || creator.username) && (
+              <ReportCreatorButton
+                creatorId={creator.id || undefined}
+                creatorUsername={creator.username || undefined}
+                creatorDisplayName={creator.displayName}
+                sourceContext={`Project card: ${displayTitle}`}
+                variant="pill"
+                className="!min-h-[34px] !px-3 !py-1.5 !text-[12px]"
+              />
+            )}
             {mainProjectLink && (
               <a
                 href={mainProjectLink}
@@ -2150,14 +2161,25 @@ export function ProjectDetailModal({
                       </div>
                     </div>
 
-                    <Link
-                      href={`/profile/${encodeURIComponent(creator.username)}`}
-                      onClick={onClose}
-                      className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
-                    >
-                      <span>View Full Profile</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      {perspective === "visitor" && (creator.id || creator.username) && (
+                        <ReportCreatorButton
+                          creatorId={creator.id || undefined}
+                          creatorUsername={creator.username || undefined}
+                          creatorDisplayName={creator.displayName}
+                          sourceContext={`Project card: ${displayTitle}`}
+                          variant="pill"
+                        />
+                      )}
+                      <Link
+                        href={`/profile/${encodeURIComponent(creator.username)}`}
+                        onClick={onClose}
+                        className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#203B35] px-5 py-2.5 text-[13px] font-medium text-[#F6F3EB] hover:bg-[#162A26] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#203B35]"
+                      >
+                        <span>View Full Profile</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </section>
               )}

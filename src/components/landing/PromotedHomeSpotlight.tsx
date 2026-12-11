@@ -6,6 +6,7 @@ import Image from "next/image";
 import { ArrowUpRight, Briefcase, Layers, Lightbulb, Sparkles } from "lucide-react";
 import { CelestialSpark } from "./CreativeSpaceBrand";
 import { FeedAvatar } from "@/components/ui/FeedAvatar";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 import { deriveInitials } from "@/data/mockProfiles";
 
 interface SpotlightItem {
@@ -202,6 +203,12 @@ export function PromotedHomeSpotlight() {
                         {item.priceLabel || item.statusLabel}
                       </span>
                     )}
+                    <ReportCreatorButton
+                      creatorId={item.creator.id}
+                      creatorUsername={item.creator.username}
+                      creatorDisplayName={item.creator.displayName}
+                      sourceContext={`${item.targetType} card: ${item.title}`}
+                    />
                     <Link
                       href={item.href}
                       onClick={() => trackClick(item.promotionId)}

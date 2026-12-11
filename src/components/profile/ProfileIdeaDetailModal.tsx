@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { CreatorAvatar } from "@/components/landing/CreativeSpaceBrand";
 import { ApplyIdeaModal } from "@/components/ideas/ApplyIdeaModal";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 import type { ProfilePerspective } from "@/data/mockProfiles";
 import {
   CategoryIdeaPlaceholder,
@@ -893,13 +894,25 @@ export function ProfileIdeaDetailModal({
                     </div>
                   )}
 
-                  <Link
-                    href={`/profile/${idea.owner.username}`}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#203B35] hover:underline pt-1"
-                  >
-                    <span>View full creator profile</span>
-                    <ArrowUpRight className="h-3 w-3" />
-                  </Link>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Link
+                      href={`/profile/${idea.owner.username}`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#203B35] hover:underline"
+                    >
+                      <span>View full creator profile</span>
+                      <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                    {perspective === "visitor" && !isOwner && (
+                      <ReportCreatorButton
+                        creatorId={idea.owner.id !== "owner-id" ? idea.owner.id : undefined}
+                        creatorUsername={idea.owner.username}
+                        creatorDisplayName={idea.owner.displayName}
+                        sourceContext={`Idea card: ${idea.title}`}
+                        variant="pill"
+                        className="!min-h-[34px] !px-3 !py-1.5 !text-[12px]"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

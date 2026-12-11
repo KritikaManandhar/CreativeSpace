@@ -21,9 +21,11 @@ import {
 import { EditorialModalShell } from "./ProfileModals";
 import { getAvailabilityStyle } from "./ProfileServicesTab";
 import { ClientBookingRequestFlow } from "./ClientBookingRequestFlow";
+import { ReportCreatorButton } from "@/components/reports/ReportProfileModal";
 
 interface ServiceDetailModalProps {
   service: ProfileServiceItem | null;
+  providerId?: string;
   providerName: string;
   providerUsername: string;
   perspective: ProfilePerspective;
@@ -33,6 +35,7 @@ interface ServiceDetailModalProps {
 
 export function ServiceDetailModal({
   service,
+  providerId,
   providerName,
   providerUsername,
   perspective,
@@ -87,6 +90,16 @@ export function ServiceDetailModal({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {perspective === "visitor" && (providerId || providerUsername) && (
+            <ReportCreatorButton
+              creatorId={providerId}
+              creatorUsername={providerUsername}
+              creatorDisplayName={providerName}
+              sourceContext={`Service card: ${service.title}`}
+              variant="pill"
+              className="!min-h-[34px] !px-3 !py-1.5 !text-[12px]"
+            />
+          )}
           {viewMode === "booking" && (
             <button
               type="button"

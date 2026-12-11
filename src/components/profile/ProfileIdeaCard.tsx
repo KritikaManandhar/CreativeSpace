@@ -579,8 +579,8 @@ export function ProfileIdeaCard({
 
       {/* Footer Info & Modal Trigger */}
       <div className="mt-3.5 pt-2.5 border-t border-[#203B35]/10 flex items-center justify-between gap-2 text-[11px] text-[#5D635F]">
-        <span className="font-mono">{publicDateText}</span>
-        <div className="flex items-center gap-2">
+        <span className="font-mono truncate">{publicDateText}</span>
+        <div className="flex items-center gap-2 shrink-0">
           {canReport && (
             <ReportCreatorButton
               creatorId={

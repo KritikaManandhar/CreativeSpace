@@ -57,6 +57,7 @@ export function ExploreClient({
   const [selectedIdea, setSelectedIdea] = useState<ProfileDisplayIdea | null>(null);
   const [selectedServiceState, setSelectedServiceState] = useState<{
     service: ProfileServiceItem;
+    providerId?: string;
     providerName: string;
     providerUsername: string;
     mode: "details" | "booking";
@@ -307,9 +308,10 @@ export function ExploreClient({
               onTrackPromoClick={handleTrackPromoClick}
               onSelectProject={(project) => setSelectedProject(project)}
               onSelectIdea={(idea) => setSelectedIdea(idea)}
-              onSelectService={(service, providerName, providerUsername, mode = "details") =>
+              onSelectService={(service, providerName, providerUsername, mode = "details", providerId) =>
                 setSelectedServiceState({
                   service,
+                  providerId,
                   providerName,
                   providerUsername,
                   mode,
@@ -355,6 +357,7 @@ export function ExploreClient({
 
         <ServiceDetailModal
           service={selectedServiceState?.service ?? null}
+          providerId={selectedServiceState?.providerId}
           providerName={selectedServiceState?.providerName ?? ""}
           providerUsername={selectedServiceState?.providerUsername ?? ""}
           perspective="visitor"
